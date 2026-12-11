@@ -277,8 +277,12 @@ class FloodStore:
         self.db = db
         self.now = now or (lambda: int(time.time() * 1000))
         with db.transaction() as conn:
+            # Upsert, not INSERT OR REPLACE: REPLACE deletes the row first, which would
+            # cascade-delete every stored reading on each restart.
             conn.executemany(
-                "INSERT OR REPLACE INTO sensors (id, name, river_km, lat, lng, watch_m, warning_m, danger_m) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO sensors (id, name, river_km, lat, lng, watch_m, warning_m, danger_m) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET name = excluded.name, river_km = excluded.river_km, lat = excluded.lat, "
+                "lng = excluded.lng, watch_m = excluded.watch_m, warning_m = excluded.warning_m, danger_m = excluded.danger_m",
                 SENSORS,
             )
         if seed and self._meta("scenario") is None:

@@ -30,7 +30,7 @@ Open **http://127.0.0.1:4173**. The interactive API docs are at **/docs**.
 | Command | What it does |
 |---|---|
 | `python3 run_fastapi.py` | Start the server. It uses `.venv` automatically and loads `.env` |
-| `python3 run_tests.py` | Run all 20 backend tests |
+| `python3 run_tests.py` | Run all 21 backend tests |
 | `PORT=5000 python3 run_fastapi.py` | Start on another port |
 
 ### Environment variables (`.env.example`)
@@ -235,7 +235,7 @@ GET /api/flood/state
 
 ## Testing evidence
 
-`python3 run_tests.py` runs **20 tests, all passing**. The tests are in `api/tests/`:
+`python3 run_tests.py` runs **21 tests, all passing**. The tests are in `api/tests/`:
 
 | Area | Cases |
 |---|---|
@@ -245,7 +245,7 @@ GET /api/flood/state
 | Scenarios | normal day: worst level normal, no alerts; flood with faults: reaches danger and produces level, spike, offline and stuck alerts |
 | **Invalid input** | unknown sensor, negative level, text level → 400; malformed report → 400; wrong password → 401 |
 | Role checks | PATCH, reset, scenario and readings return **401 with a forged token**; a valid login succeeds |
-| Persistence | a report and its assignment survive closing and reopening the SQLite database; duplicate detection still works after restart |
+| Persistence | a report and its assignment survive closing and reopening the SQLite database; duplicate detection still works after restart; flood readings and alert acknowledgements survive a restart |
 | Field reports | idempotent ingest, id conflict → 409, signature check and key pinning, optimistic locking → 409 |
 | Translation | Sarvam batching keeps phrase order; a missing key gives a clear 503 |
 

@@ -120,6 +120,22 @@ class SqlitePersistence(unittest.TestCase):
             self.assertEqual(again.ingest(make_report())["result"], "duplicate", "idempotency survives restart")
 
 
+    def test_flood_readings_and_acks_survive_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fieldline.db"
+            first = FloodStore(Database(path), now=lambda: T0)
+            first.add_reading({"sensorId": "S2", "levelM": 2.0, "rainMmH": 1})
+            key = first.state()["alerts"][0]["key"]
+            first.acknowledge(key, "coordinator")
+            count = len(first.state()["timeline"])
+            first.db.conn.close()
+
+            again = FloodStore(Database(path), now=lambda: T0)
+            state = again.state()
+            self.assertEqual(len(state["timeline"]), count, "restart must not drop readings")
+            self.assertEqual(next(a for a in state["alerts"] if a["key"] == key)["ack"]["by"], "coordinator")
+
+
 class CoordinatorRole(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.app = create_app(ReportStore(now=lambda: T0, seed=False), allow_reset=True)
