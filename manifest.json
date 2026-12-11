@@ -1,0 +1,12 @@
+{
+  "name": "Fieldline Resilient Response Desk",
+  "short_name": "Fieldline",
+  "description": "Offline-first field reporting for emergency response teams.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f2f5f1",
+  "theme_color": "#13252b",
+  "icons": [
+    { "src": "fieldline.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
