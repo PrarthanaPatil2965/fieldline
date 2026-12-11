@@ -227,3 +227,20 @@ class BroadcastRoutes(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SarvamCreditsMessage(unittest.TestCase):
+    def test_no_credits_gives_clear_message(self):
+        import io
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        from api import translation
+
+        def fake_urlopen(request, timeout):
+            raise HTTPError(request.full_url, 402, "Payment Required", {}, io.BytesIO(b"{}"))
+
+        with patch.object(translation, "urlopen", fake_urlopen):
+            with self.assertRaises(translation.TranslationError) as err:
+                translation._translate_group(["Hello"], "hi-IN", "k")
+        self.assertEqual(err.exception.status_code, 503)
+        self.assertIn("no credits", str(err.exception))

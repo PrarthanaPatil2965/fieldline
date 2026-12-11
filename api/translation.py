@@ -72,7 +72,9 @@ def _translate_group(texts: list[str], language: str, api_key: str) -> list[str]
         with urlopen(request, timeout=25) as response:
             result = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
-        if exc.code == 403:
+        if exc.code == 402:
+            raise TranslationError(503, "Translation is unavailable: the Sarvam account has no credits left. English stays on; alert messages are still shown in हिंदी and मराठी.") from exc
+        if exc.code in (401, 403):
             raise TranslationError(503, "Sarvam rejected the key. Check SARVAM_API_KEY in .env, then restart the server.") from exc
         if exc.code == 429:
             raise TranslationError(429, "Sarvam is rate-limiting translations. Wait a moment and retry.") from exc
