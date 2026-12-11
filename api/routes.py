@@ -7,13 +7,14 @@ import os
 import time
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from .translation import LANGUAGES, TranslationError, translate_texts
 from .store import HttpError, ReportStore
+from .auth import login, require_coordinator
 
 router = APIRouter(prefix="/api")
 
@@ -72,21 +73,66 @@ async def ingest_report(request: Request, payload: Any = Body(default_factory=di
     return JSONResponse(result, status_code=status, headers={"Cache-Control": "no-store"})
 
 
+@router.post("/auth/login", tags=["auth"])
+async def coordinator_login(payload: Any = Body(default_factory=dict)) -> JSONResponse:
+    if not isinstance(payload, dict):
+        raise HttpError(400, "bad_json", "Body must be a JSON object")
+    return JSONResponse(login(payload.get("username"), payload.get("password")), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/auth/me", tags=["auth"])
+async def coordinator_me(session: dict = Depends(require_coordinator)) -> dict[str, Any]:
+    return {"user": session["user"], "role": session["role"]}
+
+
 @router.patch("/reports/{report_id}", tags=["reports"])
 async def update_report(
     request: Request,
     report_id: str,
     payload: Any = Body(default_factory=dict),
+    session: dict = Depends(require_coordinator),
 ) -> JSONResponse:
     if len(report_id) > 64 or not all(ch.isascii() and (ch.isalnum() or ch == "-") for ch in report_id):
         raise HttpError(404, "not_found", "No report with that id")
+    if isinstance(payload, dict):
+        payload = {**payload, "by": session["user"]}  # the server, not the browser, says who made the change
     result = await run_in_threadpool(request.app.state.report_store.update, report_id, payload)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/demo/reset", tags=["demo"])
-async def reset_demo(request: Request) -> JSONResponse:
+async def reset_demo(request: Request, _: dict = Depends(require_coordinator)) -> JSONResponse:
     if not request.app.state.allow_reset:
         raise HttpError(404, "not_found", "Unknown endpoint")
     await run_in_threadpool(request.app.state.report_store.reset)
+    await run_in_threadpool(request.app.state.flood_store.load_scenario, "flood", True)
     return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+
+
+# ---------- flood early warning ----------
+@router.get("/flood/state", tags=["flood"])
+async def flood_state(request: Request, step: str | None = Query(default=None)) -> JSONResponse:
+    index = int(step) if step is not None and step.lstrip("-").isdigit() else None
+    result = await run_in_threadpool(request.app.state.flood_store.state, index)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/flood/scenario", tags=["flood"])
+async def flood_scenario(request: Request, payload: Any = Body(default_factory=dict), _: dict = Depends(require_coordinator)) -> JSONResponse:
+    if not isinstance(payload, dict):
+        raise HttpError(400, "bad_json", "Body must be a JSON object")
+    result = await run_in_threadpool(request.app.state.flood_store.load_scenario, payload.get("scenario"), bool(payload.get("faults")))
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/flood/readings", tags=["flood"])
+async def flood_reading(request: Request, payload: Any = Body(default_factory=dict), _: dict = Depends(require_coordinator)) -> JSONResponse:
+    result = await run_in_threadpool(request.app.state.flood_store.add_reading, payload)
+    return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/flood/alerts/ack", tags=["flood"])
+async def flood_ack(request: Request, payload: Any = Body(default_factory=dict), session: dict = Depends(require_coordinator)) -> JSONResponse:
+    key = payload.get("key") if isinstance(payload, dict) else None
+    result = await run_in_threadpool(request.app.state.flood_store.acknowledge, key, session["user"])
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})

@@ -1,88 +1,294 @@
-# Fieldline
+# Fieldline: Flood Early Warning & Response Desk
 
-Fieldline is an offline-first field reporting and response desk for the Low-Connectivity Field Reporting challenge. Field volunteers capture reports on a phone that may have no signal. Coordinators get one reliable, prioritised picture, even when reports arrive late, more than once, or out of order.
+**IEEE ComSoc Software Challenge: Challenge 07, Flood Early-Warning Alert System**
+**SDG track:** SDG 11 Sustainable Cities and Communities (target 11.5: reduce deaths and losses from disasters), with SDG 13.1 (resilience to climate-related hazards)
 
-## Run it
+Communities near rivers often get little warning because water-level readings are scattered, noisy or checked too late. Fieldline turns river-sensor readings into timely warnings in plain language, and is built for areas with poor connectivity:
 
-The default server is FastAPI and requires Python 3.10 or newer.
+- **Early warning.** Five simulated river gauges report water level and rainfall every 10 minutes. The server cleans and smooths the readings and calculates the rate of rise. It then sets each gauge to **normal, watch, warning or danger**, estimates the **time until the danger level**, and writes an **alert log**. Each alert has an SMS-length message and the rule that fired. It also detects **faulty or missing sensors**.
+- **Response.** Field volunteers report what they see (people affected, needs, location). The form works offline and syncs when a link returns. Coordinators see sensor alerts and ground reports on one board, assign teams, and track what is still unassigned or stale.
 
-    python -m venv .venv
-    .venv/Scripts/python.exe -m pip install -r requirements.txt
-    npm start
+---
 
-Open http://127.0.0.1:4173/; the interactive API reference is at /docs. The launch and test scripts automatically use the repository virtual environment. npm run start:node keeps the original Node server available for comparison.
+## Quick start
 
-The server stores data in data/reports.json (gitignored) and seeds a demo flood scenario on first start. The **Reset demo data** button on the Network relay view restores the scenario. Set FIELDLINE_ALLOW_RESET=0 to disable the reset endpoint.
+Prerequisites: **Python 3.10+** and Git. Node.js is not needed.
 
-## Languages and Sarvam
+```sh
+git clone https://github.com/PrarthanaPatil2965/fieldline.git
+cd fieldline
+python3 -m venv .venv                                  # Windows: py -3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt    # Windows: .venv\Scripts\python.exe -m pip install -r requirements.txt
+cp .env.example .env                                   # optional; defaults work without it
+python3 run_fastapi.py                                 # or: npm start
+```
 
-Use the **Language** menu in the top bar to translate the visible interface into any language supported by Sarvam Translate. Field report text, team member names and coordinator notes are deliberately excluded from translation requests; they remain in the language in which they were entered.
+Open **http://127.0.0.1:4173**. The interactive API docs are at **/docs**.
 
-To enable translations, add your Sarvam subscription key to the ignored `.env` file in the repository root:
+**Demo coordinator login:** `coordinator` / `riverbend-demo`. This is set in `.env`; change it for any shared deployment.
 
-    SARVAM_API_KEY=your_key_here
-
-Restart the server with `npm start`. The key is read only by FastAPI and is never sent to the browser. Without a key, the app still runs in English and the language menu explains how to configure translations. The browser caches completed UI phrases locally for repeat use and previously translated phrases remain available offline on that device.
-
-Sarvam Translate is called through `/api/i18n/translate`; the provider's formal `sarvam-translate:v1` model is used for all supported languages. The UI sends only static interface labels and accessibility text to Sarvam, not submitted reports or field-entered content.
-
-## How it maps to the brief
-
-| Brief | Where |
+| Command | What it does |
 |---|---|
-| Field form saves locally when offline and syncs when a connection returns | `app.js`: reports go to an IndexedDB outbox first, and a sync engine sends them when the simulated link is up |
-| Queue showing pending, sent and failed | Field report → **Device queue**: Pending / Sending / Sent / Failed, each with its attempt count, last error and retry countdown |
-| Simulated connectivity with delay and packet loss | Network relay → **Connectivity simulator**: link up/down, latency, jitter and packet-loss sliders, plus presets |
-| Backend handles duplicate submissions | `api/store.py` ReportStore.ingest(): the client-generated UUID is an idempotency key. An identical resend returns duplicate and changes nothing. The same id with different content returns 409 |
-| Backend handles out-of-order submissions | Each report carries `deviceSeq`. The server flags late arrivals (`outOfOrder`), lists sequence gaps per device, and ranks by capture time rather than arrival time |
-| Store each report with its timestamp and location | `createdAt` (capture), `receivedAt`, `lat`/`lng`, `locationSource` (GPS fix or landmark) |
-| Priority from urgency, people affected and report age | api/shared.py and shared.js use the same score and show its factors in each report's detail view |
-| Coordinator dashboard with assignment status | The report detail view sets the assignee, status and a progress note. Edits use optimistic concurrency (`baseVersion`, `409` on conflict) |
-| List of requests that are unassigned or have not been updated | Situation board → **Unassigned or not updated**, with a configurable threshold (15/30/60 min) |
+| `python3 run_fastapi.py` | Start the server. It uses `.venv` automatically and loads `.env` |
+| `python3 run_tests.py` | Run all 20 backend tests |
+| `PORT=5000 python3 run_fastapi.py` | Start on another port |
 
-## Design notes
+### Environment variables (`.env.example`)
 
-**Delivery semantics.** The simulated link can lose a report at two points:
+| Variable | Default | Purpose |
+|---|---|---|
+| `COORDINATOR_USER` / `COORDINATOR_PASSWORD` | `coordinator` / `riverbend-demo` | Coordinator sign-in |
+| `FIELDLINE_DB` | `data/fieldline.db` | SQLite database file |
+| `HOST` / `PORT` | `127.0.0.1` / `4173` | Server address |
+| `SARVAM_API_KEY` | empty | Optional. Translates the interface and alerts into 22 Indian languages |
+| `FIELDLINE_ALLOW_RESET` | `1` | Set to `0` to disable "Reset demo data" |
 
-- **On the way to the server.** The request is lost and the server never sees the report. The device retries.
-- **On the way back.** The server stores the report but the acknowledgement is lost, so the device retries a report the server already has. The server recognises the id and discards the copy.
+### Database and seed data
 
-Retries use exponential backoff with jitter (1 s → 30 s cap) for up to 6 attempts. After that a report is marked **failed** and can be retried by hand. A `4xx` response is never retried automatically, because sending the same bytes again won't change the server's answer.
+The SQLite database is created automatically on first start, with no separate setup. On first start the server seeds:
 
-**Ordering.** Up to 3 reports are in flight at once, and with jitter they really do arrive out of order. The server keeps the device's capture time, so a report that sat in an outbox for an hour does not show up looking new. A device clock set in the future is clamped to the server's time, and the report is flagged `clockSkew`.
+- the five river sensors
+- 12 hours of readings for the *rapid-rise flood with faulty sensors* scenario
+- eight sample field reports
 
-**Priority.** `score = 55 × urgency + 25 × people + 20 × age`, giving a score from 0 to 100. P1 is 60 or more, P2 is 35 or more, and P3 is below 35.
+To restore the seed data, sign in as coordinator and either:
+
+- press **Reset demo data** in Network relay, or
+- delete `data/fieldline.db` and restart.
+
+### Languages (Sarvam, optional)
+
+The **Language** menu translates the interface, including alert messages, into Indian languages through Sarvam Translate (`/api/i18n/translate`).
+
+- **Key handling.** The key is read only by the server, from `.env`, and never reaches the browser.
+- **What is sent.** Field-report text, names and coordinator notes are never sent for translation.
+- **Without a key.** The app runs in English and the menu explains how to enable translation.
+- **Offline use.** Translated phrases are cached in the browser, so they stay available offline on that device.
+
+---
+
+## Demo path (about 3 minutes)
+
+1. **Flood warning** (the landing page). Five gauge cards each show a trend chart, smoothed level, rate of rise, time to danger, and *why* the gauge is at its level.
+2. Press **▶ Replay** to watch the morning unfold:
+   - WATCH on rising rain
+   - WARNING ("danger level in about 73 min")
+   - DANGER at Northbank Bridge
+3. Faults during the replay:
+   - the Old Market Ghat gauge goes **offline**
+   - the Upper Weir gauge gets **stuck**
+   - South Ridge sends a **2.4 m glitch**, which is ignored
+4. Click **Normal day** to see that a quiet river raises **no alerts**. Signing in as coordinator is required, and the role is checked by the server.
+5. **Manual reading:** add a level for a gauge and watch it recalculate. Then enter 9 m to see the glitch filter reject it.
+6. **Situation board.** The flood banner sits above the field reports. Open a report in *Unassigned or not updated* and assign a team; it leaves the list.
+7. **Field report.** Switch the *Field link* off, submit a report, and see it held as *Pending*. Switch the link on and it syncs.
+8. Refresh the page or restart the server: everything is still there, because it is stored in SQLite.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser (PWA)"]
+    FW[Flood warning view<br/>flood.js]
+    FR[Field report form<br/>+ IndexedDB outbox]
+    CB[Situation board<br/>app.js]
+  end
+  subgraph Server["FastAPI server (api/)"]
+    R[routes.py<br/>REST + role checks]
+    FL[flood.py<br/>clean → smooth → rate → ETA → level → alerts]
+    ST[store.py<br/>idempotent ingest, priority]
+    AU[auth.py<br/>coordinator token]
+    TR[translation.py<br/>Sarvam, optional]
+  end
+  DB[(SQLite<br/>data/fieldline.db)]
+  FW -- GET /api/flood/state --> R
+  FR -- POST /api/reports<br/>simulated lossy link --> R
+  CB -- PATCH /api/reports/:id --> R
+  R --> FL & ST & AU & TR
+  FL & ST --> DB
+```
+
+The server computes every level, alert, score and list. The browser only displays them.
+
+### Data model (SQLite, `api/db.py`)
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `sensors` | id, name, river_km, lat, lng, watch_m, warning_m, danger_m | River gauges and their thresholds |
+| `readings` | sensor_id, ts, level_m (NULL = no data), rain_mmh, source | Raw time series (scenario or manual) |
+| `alert_acks` | alert_key, by, at | Which alerts a coordinator has acknowledged |
+| `flood_meta` | key, value | Active scenario |
+| `reports` | id (client UUID), category, severity, people_affected, lat, lng, created_at, received_at, status, assignee, version… | Field reports |
+| `report_history` | report_id, seq, at, type, by, changes, note | Audit trail of every coordinator change |
+| `devices` | device_id, public_key, seqs, max_seq | Field devices: pinned signing key, received sequence numbers |
+| `counters` | name, value | Duplicates discarded, out-of-order arrivals, rejected reports |
+
+Alerts are **recomputed from readings** on every request, so they always agree with the data and the rules. Acknowledgements are stored under a stable key (`sensor|time|kind`).
+
+---
+
+## Early-warning logic (`api/flood.py`)
+
+**Inputs** per reading: water level (m), rainfall (mm/h), time; plus each sensor's watch, warning and danger levels.
+**Outputs** per sensor: smoothed level, rate of rise (cm/h), time to danger (min), warning level, reasons, and sensor health; plus the alert log.
+
+| Step | Rule |
+|---|---|
+| 1. Clean | Ignore a reading more than **0.6 m** from the median of the previous 3 accepted readings (a glitch) |
+| 2. Smooth | Moving average of the last **3** accepted readings (30 min) |
+| 3. Rate of rise | Least-squares slope of the smoothed level over the last **60 min**, in cm/h |
+| 4. Time to danger | (danger − level) ÷ rate. Shown only while rising ≥ 1 cm/h and within 24 h |
+| 5. **DANGER** | level ≥ danger mark |
+| 6. **WARNING** | level ≥ warning mark, **or** danger expected within **60 min** |
+| 7. **WATCH** | level ≥ watch mark, **or** rising ≥ **10 cm/h**, **or** danger within **180 min**, **or** rain ≥ **25 mm/h** |
+| 8. No flapping | Escalate at once; step down only after **3 lower readings in a row** |
+| 9. Faulty sensor | No data for **30 min** means *offline*; identical readings for **60 min** means *stuck*. The sensor keeps its last level, raised to one level below the sensor upstream of it if that is higher (the flood wave travels downstream) |
+
+Every change of level or sensor health is an alert. Each alert has a plain message of 160 characters or fewer (SMS-ready) and the rule that fired.
+
+**Worked example** (flood scenario, Northbank Bridge at 10:10). Thresholds are watch 2.8 m, warning 3.5 m, danger 4.2 m.
+
+| Quantity | Value |
+|---|---|
+| Last three accepted readings | 3.39, 3.51, 3.61 m |
+| Smoothed level | 3.50 m |
+| Rate of rise (last 60 min) | 56.9 cm/h (shown as 57) |
+| Time to danger | (4.20 − 3.50) × 100 ÷ 56.9 × 60 ≈ **73 min** |
+| Rule that fires | level 3.50 ≥ warning 3.50, so **WARNING** |
+
+The resulting alert reads: *"WARNING: River at Northbank Bridge rising 57 cm/h. Danger level in about 73 min. Prepare to evacuate."*
+
+**Assumptions and limits:**
+- The thresholds and the scenario data are simulated.
+- The time to danger assumes the current rate of rise continues.
+- The upstream rule assumes the gauges are ordered along one river.
+- Rainfall only raises a WATCH; it does not forecast the level.
+
+### Field-report priority (`api/shared.py`, `shared.js`)
+
+**Score** = 55 × urgency + 25 × people affected + 20 × time since capture. The score runs from 0 to 100.
 
 | Factor | How it's scaled |
 |---|---|
 | Urgency | critical 1, urgent 0.6, routine 0.25 |
 | People affected | log scale; 100 or more people earns the full 25 |
-| Age | time since capture; 2 hours or more earns the full 20 |
+| Time since capture | 2 hours or more earns the full 20 |
 
-**Trust.** Each device creates a non-extractable ECDSA P-256 key in IndexedDB and signs every report. The server verifies the signature and pins the first key it sees for a device id (trust on first use). After that it rejects reports from that device that are signed with a different key, unsigned, or altered.
+Bands: **P1** is 60 or more, **P2** is 35 or more, and **P3** is below 35. The report detail view shows each factor's contribution.
 
-**Duplicate incidents.** Several people may report the same incident, each with a different id. Reports with the same category within 300 m and 45 min of each other are flagged as possible duplicates for a coordinator to review. They are never merged automatically.
+**Delivery guarantees:**
+- **Duplicates.** Each report's client UUID is an idempotency key, so a resend is stored once.
+- **Out of order.** Late arrivals are flagged using per-device sequence numbers.
+- **Integrity.** Each device signs its reports with ECDSA P-256, and the server verifies the signature.
+- **Concurrent edits.** Coordinator updates use version checks, so one coordinator cannot silently overwrite another's change.
 
-**Coordinator link.** The dashboard polls the API directly every 5 s and is assumed to sit on a stable link at headquarters. Only the field device's link is simulated.
+---
 
 ## API
 
-| Method | Path | Notes |
+Read-only endpoints are open. Coordinator actions need `Authorization: Bearer <token>` from `/api/auth/login`, and the server checks it.
+
+| Method & path | Role | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | |
-| `GET` | `/api/reports?staleMinutes=30` | All reports with `priority` and `attention`, plus device sequence gaps and stats |
-| `POST` | `/api/reports` | Idempotent ingest. Returns `201` created, `200` duplicate, `400` invalid, `401` signature problem, or `409` id conflict |
-| `PATCH` | `/api/reports/:id` | `{ baseVersion, status?, assignee?, note?, by? }`. Returns `409` if `baseVersion` is stale |
-| `POST` | `/api/demo/reset` | Restore the seed scenario |
+| `POST /api/auth/login` | none | Get a coordinator token |
+| `GET /api/flood/state?step=N` | none | Sensors, levels, ETAs and alerts at replay step N (default: latest) |
+| `POST /api/flood/scenario` | coordinator | Load `normal` or `flood`, optionally with `faults` |
+| `POST /api/flood/readings` | coordinator | Add a manual gauge reading |
+| `POST /api/flood/alerts/ack` | coordinator | Acknowledge an alert |
+| `GET /api/reports?staleMinutes=30` | none | Field reports with priority, attention list and stats |
+| `POST /api/reports` | field device (signed) | Submit a report (idempotent) |
+| `PATCH /api/reports/{id}` | coordinator | Assign a team, change status, add a note (`baseVersion` required) |
+| `POST /api/demo/reset` | coordinator | Restore the seed data |
+| `POST /api/i18n/translate` | none | Translate interface text (optional, needs Sarvam key) |
+| `GET /api/health` | none | Liveness check |
 
-## What is still simulated
+**Sample request and response:**
 
-The network conditions, the seeded scenario, the response map art and the hourly volume chart (labelled *Illustrative*) are simulated. The LoRa/Meshtastic, SMS/USSD and MQTT transports in the Network relay view are proposed architecture, not working connectors.
+```http
+POST /api/auth/login
+{"username": "coordinator", "password": "riverbend-demo"}
+→ 200 {"token": "…", "user": "coordinator", "role": "coordinator", "expiresInHours": 12}
 
-A production build should move the single-process JSON store to PostgreSQL/PostGIS, add coordinator authentication, and put static assets behind a CDN. The JSON store uses a process-local lock and atomic file replacement, but is not safe for multiple Uvicorn workers or multiple server instances.
+POST /api/flood/readings          Authorization: Bearer …
+{"sensorId": "S5", "levelM": 3.95, "rainMmH": 12}
+→ 201 {"ok": true, "sensorId": "S5", "ts": 1797005400000}
 
-## FastAPI routing and latency
+POST /api/flood/readings          (no token)
+→ 401 {"error": "auth_required", "message": "Coordinator sign-in required"}
 
-The browser calls /api on the same origin; FastAPI serves the PWA and its API without an extra proxy hop. API path operations use APIRouter, run file and signature work in a worker thread instead of blocking the event loop, and gzip JSON responses over 1 KB. This improves concurrency and reduces response bytes; it does not guarantee lower single-request latency than the Node baseline. Measure with a production database and realistic traffic before increasing the worker count.
+POST /api/flood/readings          Authorization: Bearer …
+{"sensorId": "S1", "levelM": -1}
+→ 400 {"error": "invalid_reading", "message": "levelM must be a number from 0 to 20"}
 
-The FastAPI server can run locally without credentials. `SARVAM_API_KEY` is required only to translate the interface; the key stays server-side in `.env`. Other integrations, such as a production database, real map tiles, or an SMS gateway, need their own credentials when you choose to add them.
+GET /api/flood/state
+→ 200 {"scenario": "flood", "cursorTs": …, "summary": {"worstLevel": "danger", "worstSensor": "Northbank Bridge", …},
+       "sensors": [{"id": "S2", "current": {"level": "danger", "smoothed": 4.53, "rateCmH": 3.9, "etaMin": 0,
+                    "health": "ok", "reasons": ["level 4.53 m ≥ danger 4.20 m"]}, "series": [...]}, ...],
+       "alerts": [{"ts": …, "sensor": "Northbank Bridge", "kind": "level", "level": "danger",
+                   "message": "DANGER: River at Northbank Bridge is 4.21 m, above the danger mark (4.2 m). Move to higher ground now.",
+                   "reason": "level 4.21 m ≥ danger 4.20 m"}, ...]}
+```
+
+---
+
+## Testing evidence
+
+`python3 run_tests.py` runs **20 tests, all passing**. The tests are in `api/tests/`:
+
+| Area | Cases |
+|---|---|
+| Warning rules | each level fires on its rule; **boundary**: exactly 3.90 m is danger and 3.8999 m is warning |
+| Normal vs flood | a steady river raises no alerts; a rapid rise gives the correct rate (48 cm/h) and alerts in order watch → warning → danger; every message is 160 characters or fewer |
+| Faulty sensors | a 3 m glitch is ignored; a missing sensor goes offline and inherits one level below upstream; a frozen sensor is flagged stuck; hysteresis stops flapping around a threshold |
+| Scenarios | normal day: worst level normal, no alerts; flood with faults: reaches danger and produces level, spike, offline and stuck alerts |
+| **Invalid input** | unknown sensor, negative level, text level → 400; malformed report → 400; wrong password → 401 |
+| Role checks | PATCH, reset, scenario and readings return **401 with a forged token**; a valid login succeeds |
+| Persistence | a report and its assignment survive closing and reopening the SQLite database; duplicate detection still works after restart |
+| Field reports | idempotent ingest, id conflict → 409, signature check and key pinning, optimistic locking → 409 |
+| Translation | Sarvam batching keeps phrase order; a missing key gives a clear 503 |
+
+The app was also checked end to end in headless Chrome with Playwright:
+- the landing view, replay, and sign-in (wrong password, then a correct one)
+- the normal and flood scenarios, manual readings and the glitch filter, and acknowledgement
+- assignment and offline queuing followed by sync
+- persistence after a reload
+- **no console errors**
+
+---
+
+## What is simulated and what is live
+
+| Simulated | Live (computed by the server from data in SQLite) |
+|---|---|
+| River sensor readings (deterministic scenarios) | Smoothing, rate, ETA, warning levels, sensor-health checks, alert log |
+| The field device's network link (latency, loss, outages) | Report ingest, duplicate and out-of-order handling, signature checks |
+| Map artwork; the hourly chart in Mission insights (labelled *Illustrative*) | Priority scores, assignment, unassigned/stale list, coordinator role checks |
+| LoRa / SMS / MQTT transports (shown as architecture only) | Persistence across refresh and restart |
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `Fieldline needs Python 3.10 or newer` | macOS ships Python 3.9. Install 3.11 (`brew install python@3.11`) and recreate `.venv` with `python3.11 -m venv .venv` |
+| `Dependencies are missing` | Run the `pip install -r requirements.txt` line from Quick start |
+| Port already in use | Run `PORT=5000 python3 run_fastapi.py` |
+| Language menu shows an error | Translation needs `SARVAM_API_KEY` in `.env` and internet access. English always works |
+| Want a clean demo | Sign in as coordinator and press **Reset demo data**, or delete `data/fieldline.db` |
+| Old page after an update | Hard refresh (Ctrl/Cmd + Shift + R). The service worker caches the app shell for offline use |
+
+## AI-use disclosure
+
+As the rulebook requires, the team used AI coding assistants during development:
+
+- **Claude Code (Anthropic)** generated and refactored large parts of:
+  - the backend (FastAPI routes, SQLite store, flood early-warning engine, coordinator auth)
+  - the frontend (flood warning view, outbox and network simulator)
+  - the tests and this README
+
+The team reviewed, ran and tested all of it, and can explain the architecture and the rules above.
+
+*Team: add any other AI tools you used (for example, for the FastAPI port or the Sarvam integration) before submitting.*
+
+No template or boilerplate project was used. The open-source libraries used are FastAPI, Uvicorn and cryptography (see `requirements.txt`). Sarvam Translate is an optional external API.

@@ -13,15 +13,18 @@ from fastapi.responses import JSONResponse
 from starlette.responses import FileResponse
 
 from .routes import router
+from .db import Database
+from .flood import FloodStore
 from .store import HttpError, ReportStore
 
 ROOT = Path(__file__).resolve().parents[1]
-STATIC_FILES = {"index.html", "app.js", "i18n.js", "shared.js", "styles.css", "sw.js", "manifest.json", "fieldline.svg"}
+STATIC_FILES = {"index.html", "app.js", "flood.js", "i18n.js", "shared.js", "styles.css", "sw.js", "manifest.json", "fieldline.svg"}
 
 
 def create_app(
     store: ReportStore | None = None,
     *,
+    flood_store: FloodStore | None = None,
     allow_reset: bool | None = None,
 ) -> FastAPI:
     app = FastAPI(
@@ -30,9 +33,10 @@ def create_app(
         description="Low-connectivity field reporting and coordinator response routes.",
     )
     app.add_middleware(GZipMiddleware, minimum_size=1000)
-    app.state.report_store = store or ReportStore(
-        file=os.environ.get("FIELDLINE_DATA_FILE", str(ROOT / "data" / "reports.json"))
-    )
+    if store is None:
+        store = ReportStore(db=Database(os.environ.get("FIELDLINE_DB", str(ROOT / "data" / "fieldline.db"))))
+    app.state.report_store = store
+    app.state.flood_store = flood_store or FloodStore(store.db, now=store.now)
     app.state.allow_reset = (
         os.environ.get("FIELDLINE_ALLOW_RESET", "1") != "0" if allow_reset is None else allow_reset
     )

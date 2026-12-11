@@ -18,7 +18,7 @@ from api import translation
 T0 = 1_797_000_000_000
 
 
-async def asgi_request(app, method: str, path: str, payload=None):
+async def asgi_request(app, method: str, path: str, payload=None, token: str | None = None):
     body = b"" if payload is None else json.dumps(payload, separators=(",", ":")).encode()
     sent = False
     messages = []
@@ -37,7 +37,8 @@ async def asgi_request(app, method: str, path: str, payload=None):
         "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"},
         "http_version": "1.1", "method": method, "scheme": "http",
         "path": path, "raw_path": path.encode(), "query_string": b"",
-        "root_path": "", "headers": [(b"host", b"testserver"), (b"content-type", b"application/json")],
+        "root_path": "", "headers": [(b"host", b"testserver"), (b"content-type", b"application/json")]
+        + ([(b"authorization", f"Bearer {token}".encode())] if token else []),
         "client": ("testclient", 1234), "server": ("testserver", 80), "state": {},
     }
     await app(scope, receive, send)
@@ -152,15 +153,17 @@ class FastAPIReportRoutes(unittest.IsolatedAsyncioTestCase):
         status, created = await asgi_request(self.app, "POST", "/api/reports", make_report())
         self.assertEqual(status, 201)
         report_id = created["report"]["id"]
+        _, session = await asgi_request(self.app, "POST", "/api/auth/login", {"username": "coordinator", "password": "riverbend-demo"})
+        token = session["token"]
         status, updated = await asgi_request(
             self.app, "PATCH", f"/api/reports/{report_id}",
-            {"baseVersion": 1, "assignee": "Northbank crew", "note": "Crew dispatched"},
+            {"baseVersion": 1, "assignee": "Northbank crew", "note": "Crew dispatched"}, token,
         )
         self.assertEqual(status, 200)
         self.assertEqual(updated["report"]["status"], "assigned")
         status, conflict = await asgi_request(
             self.app, "PATCH", f"/api/reports/{report_id}",
-            {"baseVersion": 1, "status": "resolved"},
+            {"baseVersion": 1, "status": "resolved"}, token,
         )
         self.assertEqual(status, 409)
         self.assertEqual(conflict["error"], "version_conflict")

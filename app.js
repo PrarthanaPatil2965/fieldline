@@ -24,7 +24,6 @@
   };
   const SYNC_CONCURRENCY = 3; // parallel sends + jitter = genuinely out-of-order arrivals
   const MAX_ATTEMPTS = 6;
-  const COORDINATOR = 'A. Nair';
 
   // ---------- state ----------
   let desk = null; // last GET /api/reports response from the response desk
@@ -275,6 +274,61 @@
     syncOutbox(true);
   }
 
+  // ---------- coordinator sign-in (role check happens on the server) ----------
+  let session = parseJson(sessionStorageGet('fieldline-session'));
+  function sessionStorageGet(key) { try { return sessionStorage.getItem(key); } catch (_) { return null; } }
+  function setSession(value) {
+    session = value;
+    try { if (value) sessionStorage.setItem('fieldline-session', JSON.stringify(value)); else sessionStorage.removeItem('fieldline-session'); } catch (_) {}
+    renderAuth();
+    document.dispatchEvent(new CustomEvent('fieldline:auth'));
+  }
+  function authHeaders(extra) { return Object.assign({ 'Content-Type': 'application/json' }, session ? { Authorization: 'Bearer ' + session.token } : {}, extra || {}); }
+  function renderAuth() {
+    $('authName').textContent = session ? session.user : 'Field reporter';
+    $('authRole').textContent = session ? 'Coordinator · signed in' : 'Not signed in';
+    $('authAvatar').textContent = session ? session.user.slice(0, 2).toUpperCase() : '?';
+    $('authButton').textContent = session ? 'Sign out' : 'Sign in';
+  }
+  let pendingSignIn = null;
+  function signIn(reason) {
+    if (pendingSignIn) return pendingSignIn;
+    pendingSignIn = new Promise(function (resolve) {
+      $('modalContent').innerHTML = '<div class="modal-title">Coordinator sign-in</div><p class="modal-description">' + escapeHTML(reason || 'Coordinator actions are checked by the server.') + ' Demo account: <b>coordinator</b> / <b>riverbend-demo</b>.</p>' +
+        '<form id="loginForm" class="modal-edit"><label>Username<input id="loginUser" autocomplete="username" value="coordinator" required></label><label>Password<input id="loginPass" type="password" autocomplete="current-password" required></label><p class="login-error" id="loginError" role="alert"></p><button type="submit" class="button button-primary">Sign in</button></form>';
+      $('reportModal').hidden = false;
+      $('loginPass').focus();
+      const finish = function (ok) { pendingSignIn = null; resolve(ok); };
+      const closeWatch = new MutationObserver(function () { if ($('reportModal').hidden) { closeWatch.disconnect(); if (pendingSignIn) finish(Boolean(session)); } });
+      closeWatch.observe($('reportModal'), { attributes: true, attributeFilter: ['hidden'] });
+      $('loginForm').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        try {
+          const res = await fetch(API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: $('loginUser').value, password: $('loginPass').value }) });
+          const body = await res.json().catch(function () { return {}; });
+          if (!res.ok) { $('loginError').textContent = body.message || 'Sign-in failed.'; return; }
+          setSession({ token: body.token, user: body.user });
+          closeWatch.disconnect();
+          $('reportModal').hidden = true;
+          showToast('Signed in as ' + body.user + '.');
+          finish(true);
+        } catch (_) { $('loginError').textContent = 'Server unreachable.'; }
+      });
+    });
+    return pendingSignIn;
+  }
+  /** fetch for coordinator actions: adds the token, and on 401 asks to sign in and retries once. */
+  async function coordinatorFetch(url, options, reason) {
+    const send = function () { return fetch(url, Object.assign({}, options, { headers: authHeaders(options && options.headers) })); };
+    let res = await send();
+    if (res.status === 401) {
+      if (session) setSession(null);
+      if (await signIn(reason)) res = await send();
+    }
+    return res;
+  }
+  window.FieldlineAuth = { fetch: coordinatorFetch, signedIn: function () { return Boolean(session); }, toast: showToast, signIn: signIn };
+
   // ---------- response desk (coordinator side, assumed on a stable HQ link) ----------
   async function refreshDesk() {
     try {
@@ -293,11 +347,10 @@
     let res;
     let body = {};
     try {
-      res = await fetch(API + '/reports/' + encodeURIComponent(report.id), {
+      res = await coordinatorFetch(API + '/reports/' + encodeURIComponent(report.id), {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Object.assign({ baseVersion: report.version, by: COORDINATOR }, changes))
-      });
+        body: JSON.stringify(Object.assign({ baseVersion: report.version }, changes))
+      }, 'Assigning teams and changing status is a coordinator action.');
       body = await res.json().catch(function () { return {}; });
     } catch (_) {
       showToast('Response desk unreachable. Update not saved.', 'error');
@@ -532,11 +585,11 @@
   }
 
   function switchView(name) {
-    const valid = ['dashboard', 'report', 'network', 'insights'].indexOf(name) >= 0 ? name : 'dashboard';
+    const valid = ['flood', 'dashboard', 'report', 'network', 'insights'].indexOf(name) >= 0 ? name : 'flood';
     document.querySelectorAll('.view').forEach(function (view) { view.classList.toggle('active', view.id === 'view-' + valid); });
     document.querySelectorAll('.nav-item[data-view]').forEach(function (item) { item.classList.toggle('active', item.dataset.view === valid); });
     const view = $('view-' + valid);
-    $('crumbCurrent').textContent = view ? view.dataset.title : 'SITUATION BOARD';
+    $('crumbCurrent').textContent = view ? view.dataset.title : 'FLOOD WARNING';
     $('sidebar').classList.remove('open');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -668,7 +721,10 @@
   }
   async function resetDemo() {
     if (!window.confirm('Reset the server to the demo scenario and clear this device\'s outbox?')) return;
-    try { await fetch(API + '/demo/reset', { method: 'POST' }); } catch (_) { showToast('Response desk unreachable.', 'error'); return; }
+    try {
+      const res = await coordinatorFetch(API + '/demo/reset', { method: 'POST' }, 'Resetting demo data is a coordinator action.');
+      if (!res.ok) { showToast('Reset was not allowed.', 'error'); return; }
+    } catch (_) { showToast('Response desk unreachable.', 'error'); return; }
     outbox = []; trace = [];
     Object.keys(simStats).forEach(function (k) { simStats[k] = 0; });
     await storeClear('outbox');
@@ -733,6 +789,7 @@
         showToast('GPS fix attached to this report.');
       }, function () { showToast('Location permission unavailable. Landmark estimate kept.', 'error'); }, { timeout: 8000, maximumAge: 60000, enableHighAccuracy: true });
     });
+    $('authButton').addEventListener('click', function () { if (session) { setSession(null); showToast('Signed out.'); } else signIn(); });
     $('mobileMenu').addEventListener('click', function () { $('sidebar').classList.toggle('open'); });
     document.querySelector('.alert-close').addEventListener('click', function (e) { e.currentTarget.closest('.alert-strip').remove(); });
     setUpVoice();
@@ -747,6 +804,7 @@
     outbox.forEach(function (i) { if (i.state === 'sending') { i.state = 'pending'; i.nextAttemptAt = 0; } });
     $('currentDateLabel').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date()) + ' · Response window active';
     attachListeners();
+    renderAuth();
     updateLocationLabel();
     renderAll();
     await refreshDesk();

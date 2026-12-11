@@ -1,5 +1,5 @@
-const CACHE_NAME = 'fieldline-shell-v4';
-const SHELL = ['./', './index.html', './styles.css', './app.js', './i18n.js', './shared.js', './manifest.json', './fieldline.svg'];
+const CACHE_NAME = 'fieldline-shell-v5';
+const SHELL = ['./', './index.html', './styles.css', './app.js', './flood.js', './i18n.js', './shared.js', './manifest.json', './fieldline.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)));

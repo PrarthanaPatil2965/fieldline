@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#13252b">
   <meta name="description" content="Fieldline keeps urgent field reports moving when communication networks fail.">
-  <title>Fieldline — Resilient Response Desk</title>
+  <title>Fieldline — Flood Early Warning &amp; Response Desk</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="fieldline.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script src="shared.js" defer></script>
   <script src="i18n.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="flood.js" defer></script>
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -51,7 +52,8 @@
 
       <div class="nav-label">WORKSPACE</div>
       <nav class="primary-nav" aria-label="Main navigation">
-        <button class="nav-item active" data-view="dashboard" aria-label="Situation board"><svg><use href="#i-grid"/></svg><span>Situation board</span><span class="nav-count" id="navAttention">00</span></button>
+        <button class="nav-item active" data-view="flood" aria-label="Flood warning"><svg><use href="#i-pulse"/></svg><span>Flood warning</span><span class="nav-count" id="navFlood">—</span></button>
+        <button class="nav-item" data-view="dashboard" aria-label="Situation board"><svg><use href="#i-grid"/></svg><span>Situation board</span><span class="nav-count" id="navAttention">00</span></button>
         <button class="nav-item" data-view="report" aria-label="Field report"><svg><use href="#i-plus"/></svg><span>Field report</span><span class="nav-dot"></span></button>
         <button class="nav-item" data-view="network" aria-label="Network relay"><svg><use href="#i-radio"/></svg><span>Network relay</span></button>
         <button class="nav-item" data-view="insights" aria-label="Mission insights"><svg><use href="#i-chart"/></svg><span>Mission insights</span></button>
@@ -72,13 +74,13 @@
         <p>Reports can hop across nearby devices while the backhaul is down.</p>
         <button class="text-action" data-view="network">View network <svg><use href="#i-arrow"/></svg></button>
       </div>
-      <div class="profile-row"><div class="profile-avatar">AN</div><div class="profile-copy"><strong>A. Nair</strong><small>Response coordinator</small></div><button class="more-button" aria-label="More profile options">···</button></div>
+      <div class="profile-row"><div class="profile-avatar" id="authAvatar">?</div><div class="profile-copy"><strong id="authName">Field reporter</strong><small id="authRole">Not signed in</small></div><button class="auth-button" id="authButton" type="button">Sign in</button></div>
     </aside>
 
     <main class="main-area">
       <header class="topbar">
         <button class="mobile-menu icon-button" id="mobileMenu" aria-label="Open navigation"><svg><use href="#i-menu"/></svg></button>
-        <div class="breadcrumbs"><span>RIVERBEND RESPONSE</span><b>/</b><strong id="crumbCurrent">SITUATION BOARD</strong><span class="demo-chip">DEMO SCENARIO</span></div>
+        <div class="breadcrumbs"><span>RIVERBEND RESPONSE</span><b>/</b><strong id="crumbCurrent">FLOOD WARNING</strong><span class="demo-chip">DEMO SCENARIO</span></div>
         <div class="topbar-actions">
           <label class="search-box"><svg><use href="#i-search"/></svg><input id="globalSearch" type="search" placeholder="Search reports" aria-label="Search reports"><kbd>⌘ K</kbd></label>
           <label class="language-control"><span class="language-caption">Language</span><select id="languageSelect" aria-label="Interface language">
@@ -90,13 +92,64 @@
       </header>
       <div class="server-banner" id="serverBanner" hidden><strong>Response desk server unreachable.</strong> <span>Field reports keep queuing on this device. Start the backend with <code>npm start</code> and open <code>http://localhost:4173</code>.</span></div>
 
-      <section class="view active" id="view-dashboard" data-title="SITUATION BOARD">
+      <section class="view active" id="view-flood" data-title="FLOOD WARNING">
+        <div class="page-heading">
+          <div><div class="eyebrow"><span class="eyebrow-dot"></span> RIVER SENSORS <span class="eyebrow-sep">/</span> EARLY WARNING</div><h1>Riverbend flood early warning</h1><p class="page-subtitle">Five river gauges, smoothed and checked every 10 minutes. <span id="floodClock">—</span></p></div>
+          <div class="heading-actions"><span class="level-banner" id="floodBanner">—</span></div>
+        </div>
+
+        <article class="panel flood-controls">
+          <div class="flood-controls-row">
+            <div class="scenario-buttons" id="scenarioButtons" role="group" aria-label="Simulated scenario">
+              <span class="flood-label">SIMULATED SCENARIO</span>
+              <button type="button" data-scenario="normal" data-faults="0">Normal day</button>
+              <button type="button" data-scenario="flood" data-faults="0">Rapid-rise flood</button>
+              <button type="button" data-scenario="flood" data-faults="1">Flood + faulty sensors</button>
+            </div>
+            <span class="flood-note" id="scenarioNote">Changing the scenario needs coordinator sign-in.</span>
+          </div>
+          <div class="replay-row">
+            <button type="button" class="button button-dark" id="replayPlay">▶ Replay</button>
+            <input type="range" id="replaySlider" min="0" max="72" value="72" aria-label="Replay time">
+            <output id="replayTime">—</output>
+            <button type="button" class="button button-outline" id="replayLive">Latest</button>
+          </div>
+        </article>
+
+        <div class="sensor-grid" id="sensorGrid"><div class="empty-state">Loading sensors…</div></div>
+
+        <div class="content-grid flood-lower-grid">
+          <article class="panel alert-log-panel">
+            <div class="panel-heading"><div><div class="panel-kicker">ALERT LOG · NEWEST FIRST</div><h2>Alerts and why they fired <span class="queue-count" id="alertCount">00</span></h2></div><label class="stale-select"><input type="checkbox" id="hideInfo"> Hide sensor glitches</label></div>
+            <div class="report-table-wrap"><table class="report-table alert-table"><thead><tr><th>TIME</th><th>SENSOR</th><th>LEVEL</th><th>MESSAGE (SMS-READY)</th><th>RULE THAT FIRED</th><th></th></tr></thead><tbody id="alertRows"></tbody></table></div>
+          </article>
+          <aside class="flood-side">
+            <article class="panel rules-panel">
+              <div class="panel-kicker">HOW LEVELS ARE SET</div><h2>Warning rules</h2>
+              <ol class="rules-list" id="rulesList"></ol>
+            </article>
+            <article class="panel manual-reading">
+              <div class="panel-kicker">ADD A GAUGE READING</div><h2>Manual reading</h2>
+              <p class="flood-note">For a team reading a staff gauge by hand. Recalculates that sensor at once. Coordinator only.</p>
+              <form id="readingForm" class="reading-form">
+                <label>Sensor<select id="readingSensor"></select></label>
+                <label>Level (m)<input id="readingLevel" type="number" step="0.01" min="0" max="20" required></label>
+                <label>Rain (mm/h)<input id="readingRain" type="number" step="0.1" min="0" max="500" value="0"></label>
+                <button type="submit" class="button button-primary">Add reading</button>
+              </form>
+            </article>
+          </aside>
+        </div>
+        <footer class="page-footer"><span>FIELDLINE <b>·</b> FLOOD EARLY WARNING</span><span>Sensor readings are simulated · Rules and alerts are computed live by the server <i></i></span></footer>
+      </section>
+
+      <section class="view" id="view-dashboard" data-title="SITUATION BOARD">
         <div class="page-heading">
           <div><div class="eyebrow"><span class="eyebrow-dot"></span> INCIDENT DESK <span class="eyebrow-sep">/</span> FLOOD RESPONSE</div><h1>Good morning, Asha <span class="wave">✳</span></h1><p class="page-subtitle">Here’s the latest across Riverbend. <span id="currentDateLabel">Response window active</span></p></div>
           <div class="heading-actions"><span class="last-sync"><svg><use href="#i-clock"/></svg> Updated <strong id="lastUpdated">just now</strong></span><button class="button button-primary" data-view="report"><svg><use href="#i-plus"/></svg> Log a report</button></div>
         </div>
 
-        <div class="alert-strip"><span class="alert-icon">!</span><div><strong>Floodgate 03 is under pressure</strong><span>New water-level report received near East Canal <b>· 4 min ago</b></span></div><button class="alert-link" data-view="network">Open response <svg><use href="#i-arrow"/></svg></button><button class="alert-close" aria-label="Dismiss alert">×</button></div>
+        <div class="alert-strip" id="floodStrip"><span class="alert-icon">!</span><div><strong id="floodStripTitle">Loading river sensors…</strong><span id="floodStripDetail">Flood early warning</span></div><button class="alert-link" data-view="flood">Open flood warning <svg><use href="#i-arrow"/></svg></button><button class="alert-close" aria-label="Dismiss alert">×</button></div>
 
         <div class="stat-grid">
           <article class="stat-card"><div class="stat-top"><span>Needs attention</span><span class="stat-icon icon-orange"><svg><use href="#i-pulse"/></svg></span></div><div class="stat-value"><strong id="statAttention">00</strong><span class="stat-delta delta-red" id="attentionDelta">0 <small>unassigned</small></span></div><div class="stat-foot"><span class="mini-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="attentionFoot">Unassigned or not updated</span></div></article>
@@ -212,7 +265,7 @@
           <article class="panel architecture-panel"><div class="panel-heading"><div><div class="panel-kicker">BUILT FOR THE LAST MILE</div><h2>Communication stack</h2></div><span class="stack-chip">PROTOTYPE ARCHITECTURE</span></div><div class="stack-flow">
             <div class="stack-layer"><span class="stack-num">01</span><div class="stack-layer-icon"><svg><use href="#i-grid"/></svg></div><div class="stack-copy"><strong>Field edge</strong><span>Installable PWA · Service Worker · IndexedDB outbox</span></div><span class="stack-tag">OFFLINE FIRST</span></div><div class="stack-connector"><i></i><span>Signed envelope · UUID idempotency key</span><i></i></div>
             <div class="stack-layer"><span class="stack-num">02</span><div class="stack-layer-icon"><svg><use href="#i-radio"/></svg></div><div class="stack-copy"><strong>Adaptive transport</strong><span>HTTPS / WebSocket · SMS/USSD gateway · LoRa/Meshtastic bridge</span></div><span class="stack-tag tag-lime">STORE + FORWARD</span></div><div class="stack-connector"><i></i><span>Deduplicate · order · acknowledge</span><i></i></div>
-            <div class="stack-layer"><span class="stack-num">03</span><div class="stack-layer-icon"><svg><use href="#i-shield"/></svg></div><div class="stack-copy"><strong>Response core</strong><span>Fastify API · PostgreSQL/PostGIS · event queue</span></div><span class="stack-tag">COORDINATOR VIEW</span></div>
+            <div class="stack-layer"><span class="stack-num">03</span><div class="stack-layer-icon"><svg><use href="#i-shield"/></svg></div><div class="stack-copy"><strong>Response core</strong><span>FastAPI · SQLite · server-side rules and role checks</span></div><span class="stack-tag">COORDINATOR VIEW</span></div>
           </div><p class="stack-note"><span>✳</span> Prototype mode simulates the alternate transports. A production LoRa / Meshtastic bridge needs a paired gateway and regional frequency configuration.</p></article>
           <article class="panel transmission-panel"><div class="panel-heading"><div><div class="panel-kicker">TRANSMISSION TRACE</div><h2>Delivery attempts from this device</h2></div><span class="secure-chip"><svg><use href="#i-shield"/></svg> SIGNED</span></div><div class="trace-list" id="traceList"></div><button class="trace-more" data-view="insights">Open delivery report <svg><use href="#i-arrow"/></svg></button></article>
         </div>

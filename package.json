@@ -1,16 +1,10 @@
 {
   "name": "fieldline",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Offline-first field reporting and response desk",
+  "description": "Flood early warning and low-connectivity field reporting",
   "scripts": {
-    "start": "python run_fastapi.py",
-    "start:node": "node server.js",
-    "test": "node --test && python run_tests.py",
-    "test:node": "node --test",
-    "test:fastapi": "python run_tests.py"
-  },
-  "engines": {
-    "node": ">=18"
+    "start": "python3 run_fastapi.py",
+    "test": "python3 run_tests.py"
   }
 }

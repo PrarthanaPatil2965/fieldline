@@ -1,7 +1,9 @@
-"""Thread-safe Fieldline report store with atomic JSON persistence.
+"""Fieldline report store, persisted in SQLite.
 
-The JSON file keeps the existing demo easy to run. It is intentionally a
-single-process store; use PostgreSQL before deploying multiple workers.
+Reports, their history, device registrations and counters live in SQLite
+tables (see api/db.py). The store keeps a write-through in-memory copy for
+fast scoring; every change is committed to the database before the API
+answers, and the copy is rebuilt from the database on start-up.
 """
 
 from __future__ import annotations
@@ -10,7 +12,6 @@ import base64
 import copy
 import json
 import math
-import os
 import re
 import threading
 import time
@@ -22,6 +23,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 from . import shared
+from .db import Database
 
 DUPLICATE_RADIUS_M = 300
 DUPLICATE_WINDOW_MS = 45 * 60 * 1000
@@ -158,46 +160,116 @@ def _same_key(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
     return bool(a and b) and all(a.get(key) == b.get(key) for key in ("kty", "crv", "x", "y"))
 
 
+_REPORT_COLUMNS = (
+    ("id", "id"), ("ref", "ref"), ("device_id", "deviceId"), ("device_seq", "deviceSeq"),
+    ("category", "category"), ("severity", "severity"), ("summary", "summary"),
+    ("people_affected", "peopleAffected"), ("location", "location"), ("lat", "lat"), ("lng", "lng"),
+    ("location_source", "locationSource"), ("reporter", "reporter"), ("created_at", "createdAt"),
+    ("client_created_at", "clientCreatedAt"), ("received_at", "receivedAt"),
+    ("last_received_at", "lastReceivedAt"), ("receive_count", "receiveCount"),
+    ("arrival_index", "arrivalIndex"), ("out_of_order", "outOfOrder"), ("clock_skew", "clockSkew"),
+    ("signature_status", "signatureStatus"), ("signature", "signature"), ("status", "status"),
+    ("assignee", "assignee"), ("updated_at", "updatedAt"), ("version", "version"),
+)
+
+
 class ReportStore:
     def __init__(
         self,
         file: str | Path | None = None,
         now: Callable[[], int | float] | None = None,
         seed: bool = True,
+        db: Database | None = None,
     ):
-        self.file = Path(file) if file is not None else None
+        self.db = db or Database(file if file is not None else ":memory:")
         self.now = now or (lambda: int(time.time() * 1000))
         self._lock = threading.RLock()
         self.state = _empty_state()
-        if self.file and self.file.exists():
-            loaded = json.loads(self.file.read_text(encoding="utf-8"))
-            if not isinstance(loaded, dict):
-                raise ValueError("Report store must contain a JSON object")
-            base = _empty_state()
-            base.update(loaded)
-            base["reports"] = loaded.get("reports") or {}
-            base["devices"] = loaded.get("devices") or {}
-            counters = _empty_state()["counters"]
-            counters.update(loaded.get("counters") or {})
-            base["counters"] = counters
-            self.state = base
-        elif seed:
-            self._seed_demo()
-
-    def _save(self) -> None:
-        if self.file is None:
+        if self._load():
             return
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.file.with_suffix(self.file.suffix + ".tmp")
-        temporary.write_text(json.dumps(self.state, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        os.replace(temporary, self.file)
+        if seed:
+            self._seed_demo()
+        else:
+            self._save(full=True)
+
+    # ---------- persistence ----------
+    def _load(self) -> bool:
+        """Rebuild the in-memory copy from SQLite. Returns False for a fresh database."""
+        conn = self.db.conn
+        with self.db.lock:
+            counters = {row["name"]: row["value"] for row in conn.execute("SELECT name, value FROM counters")}
+            if not counters:
+                return False
+            self.state["counters"].update(counters)
+            history: dict[str, list[dict[str, Any]]] = {}
+            for row in conn.execute("SELECT * FROM report_history ORDER BY report_id, seq"):
+                entry = {"at": row["at"], "type": row["type"]}
+                if row["by"]:
+                    entry["by"] = row["by"]
+                if row["changes"]:
+                    entry["changes"] = json.loads(row["changes"])
+                if row["note"]:
+                    entry["note"] = row["note"]
+                history.setdefault(row["report_id"], []).append(entry)
+            for row in conn.execute("SELECT * FROM reports"):
+                report = {camel: row[col] for col, camel in _REPORT_COLUMNS}
+                for flag in ("outOfOrder", "clockSkew"):
+                    report[flag] = bool(report[flag])
+                report["possibleDuplicateOf"] = json.loads(row["possible_duplicate_of"]) if row["possible_duplicate_of"] else None
+                report["history"] = history.get(report["id"], [])
+                self.state["reports"][report["id"]] = report
+            for row in conn.execute("SELECT * FROM devices"):
+                self.state["devices"][row["device_id"]] = {
+                    "deviceId": row["device_id"],
+                    "publicKey": json.loads(row["public_key"]) if row["public_key"] else None,
+                    "seqs": json.loads(row["seqs"]), "maxSeq": row["max_seq"],
+                    "firstSeenAt": row["first_seen_at"], "lastSeenAt": row["last_seen_at"],
+                }
+        return True
+
+    def _save(self, reports: tuple = (), devices: tuple = (), full: bool = False) -> None:
+        """Commit the given reports/devices (or everything) plus counters in one transaction."""
+        with self.db.transaction() as conn:
+            if full:
+                conn.execute("DELETE FROM report_history")
+                conn.execute("DELETE FROM reports")
+                conn.execute("DELETE FROM devices")
+                reports = tuple(self.state["reports"].values())
+                devices = tuple(self.state["devices"].values())
+            for report in reports:
+                values = [report.get(camel, False if camel in ("outOfOrder", "clockSkew") else None) for _, camel in _REPORT_COLUMNS]
+                values = [int(v) if isinstance(v, bool) else v for v in values]
+                dup = report.get("possibleDuplicateOf")
+                conn.execute(
+                    "INSERT OR REPLACE INTO reports (" + ", ".join(col for col, _ in _REPORT_COLUMNS) + ", possible_duplicate_of) VALUES ("
+                    + ", ".join("?" for _ in _REPORT_COLUMNS) + ", ?)",
+                    values + [json.dumps(dup) if dup else None],
+                )
+                conn.execute("DELETE FROM report_history WHERE report_id = ?", (report["id"],))
+                conn.executemany(
+                    "INSERT INTO report_history (report_id, seq, at, type, by, changes, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [(report["id"], i, h["at"], h["type"], h.get("by"), json.dumps(h["changes"]) if h.get("changes") else None, h.get("note"))
+                     for i, h in enumerate(report.get("history", []))],
+                )
+            for device in devices:
+                conn.execute(
+                    "INSERT OR REPLACE INTO devices (device_id, public_key, seqs, max_seq, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (device["deviceId"], json.dumps(device["publicKey"]) if device.get("publicKey") else None,
+                     json.dumps(device["seqs"]), device["maxSeq"], device["firstSeenAt"], device.get("lastSeenAt")),
+                )
+            conn.executemany("INSERT OR REPLACE INTO counters (name, value) VALUES (?, ?)", list(self.state["counters"].items()))
+
+    def _reject(self) -> None:
+        self.state["counters"]["rejected"] += 1
+        self._save()
 
     def reset(self, *, seed: bool = True) -> None:
         with self._lock:
             self.state = _empty_state()
             if seed:
                 self._seed_demo()
-            self._save()
+            else:
+                self._save(full=True)
 
     def _seed_demo(self) -> None:
         now = self.now()
@@ -225,7 +297,7 @@ class ReportStore:
                 })
             report["possibleDuplicateOf"] = self._find_possible_duplicate(report)
             self.state["reports"][report["id"]] = report
-        self._save()
+        self._save(full=True)
 
     def _find_possible_duplicate(self, report: dict[str, Any]) -> dict[str, Any] | None:
         best = None
@@ -248,21 +320,21 @@ class ReportStore:
             try:
                 report = validate_report(input_data)
             except HttpError:
-                self.state["counters"]["rejected"] += 1
+                self._reject()
                 raise
 
             device = self.state["devices"].get(report["deviceId"])
             signature_status = "unsigned"
             if report["signature"] and report["publicKey"]:
                 if device and device.get("publicKey") and not _same_key(device["publicKey"], report["publicKey"]):
-                    self.state["counters"]["rejected"] += 1
+                    self._reject()
                     raise HttpError(401, "device_key_mismatch", "Report is signed with a different key than this device registered")
                 if not verify_signature(report):
-                    self.state["counters"]["rejected"] += 1
+                    self._reject()
                     raise HttpError(401, "bad_signature", "Signature does not match the report contents")
                 signature_status = "verified"
             elif device and device.get("publicKey"):
-                self.state["counters"]["rejected"] += 1
+                self._reject()
                 raise HttpError(401, "signature_required", "This device registered a signing key, so unsigned reports are refused")
 
             now = self.now()
@@ -271,19 +343,19 @@ class ReportStore:
                 canonical_existing = copy.deepcopy(existing)
                 canonical_existing["createdAt"] = existing.get("clientCreatedAt")
                 if shared.canonical_payload(canonical_existing) != shared.canonical_payload(report):
-                    self.state["counters"]["rejected"] += 1
+                    self._reject()
                     raise HttpError(409, "id_conflict", "A different report already uses this id")
                 existing["receiveCount"] += 1
                 existing["lastReceivedAt"] = now
                 self.state["counters"]["duplicates"] += 1
-                self._save()
+                self._save(reports=(existing,))
                 return {"result": "duplicate", "report": self.present(existing, now)}
 
             device = self.state["devices"].setdefault(report["deviceId"], {
                 "deviceId": report["deviceId"], "publicKey": None, "seqs": [], "maxSeq": 0, "firstSeenAt": now,
             })
             if device.get("publicKey") and (signature_status != "verified" or not _same_key(device["publicKey"], report["publicKey"])):
-                self.state["counters"]["rejected"] += 1
+                self._reject()
                 raise HttpError(401, "device_key_mismatch", "Report is signed with a different key than this device registered")
             if not device.get("publicKey") and signature_status == "verified":
                 device["publicKey"] = report["publicKey"]
@@ -318,7 +390,7 @@ class ReportStore:
             self.state["counters"]["arrivals"] = stored["arrivalIndex"]
             stored["possibleDuplicateOf"] = self._find_possible_duplicate(stored)
             self.state["reports"][stored["id"]] = stored
-            self._save()
+            self._save(reports=(stored,), devices=(device,))
             return {"result": "created", "report": self.present(stored, now)}
 
     def update(self, report_id: str, input_data: Any) -> dict[str, Any]:
@@ -364,7 +436,7 @@ class ReportStore:
                 "changes": changes,
                 **({"note": note} if note else {}),
             })
-            self._save()
+            self._save(reports=(report,))
             return {"result": "updated", "report": self.present(report, now)}
 
     def present(self, report: dict[str, Any], now: int | float, stale_minutes: int = shared.STALE_MINUTES_DEFAULT) -> dict[str, Any]:
