@@ -284,6 +284,16 @@ The app was also checked end to end in headless Chrome with Playwright:
 | Map artwork; the hourly chart in Mission insights (labelled *Illustrative*) | Priority scores, assignment, unassigned/stale list, coordinator role checks |
 | LoRa / SMS / MQTT transports (shown as architecture only) | Persistence across refresh and restart |
 
+## Deploying (Railway)
+
+The repo includes a `Dockerfile` and `railway.json`, so Railway builds a Python 3.11 image and runs `python run_fastapi.py` on `0.0.0.0:$PORT`, with a health check on `/api/health`.
+
+1. In Railway: **New project → Deploy from GitHub repo**, then pick this repository.
+2. Optional variables: `SARVAM_API_KEY`, `COORDINATOR_USER` and `COORDINATOR_PASSWORD`. **Change the password** on a public deployment.
+3. Open **Settings → Networking → Generate domain** to get a public `https://` URL. Because it is https, voice input works on phones too.
+
+SQLite lives in the container at `data/fieldline.db`. Without a Railway volume mounted at `/app/data`, data resets on each redeploy; the demo seed reloads automatically.
+
 ## Troubleshooting
 
 | Problem | Fix |

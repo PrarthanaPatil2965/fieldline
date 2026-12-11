@@ -34,7 +34,8 @@ except ImportError:
     sys.exit("Dependencies are missing. Run: .venv/bin/python -m pip install -r requirements.txt "
              "(Windows: .venv\\Scripts\\python.exe -m pip install -r requirements.txt)")
 
-host = os.environ.get("HOST", "127.0.0.1")
+# On a hosting platform (Railway sets RAILWAY_ENVIRONMENT) listen on all interfaces.
+host = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("RAILWAY_ENVIRONMENT") else "127.0.0.1")
 port = int(os.environ.get("PORT", "4173"))
 print(f"Fieldline running at http://{host}:{port}  (API docs: /docs)")
 uvicorn.run("api.main:app", host=host, port=port)
