@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#13252b">
+  <meta name="description" content="Fieldline keeps urgent field reports moving when communication networks fail.">
+  <title>Fieldline — Resilient Response Desk</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="fieldline.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5m0 14h17M8 15l4-4 3 2 5-7"/></symbol>
+    <symbol id="i-radio" viewBox="0 0 24 24"><path d="M12 18v3m-5 0h10M5 10a7 7 0 0 1 14 0m-11-2a4 4 0 0 1 8 0m-5 3a1 1 0 1 0 2 0 1 1 0 0 0-2 0Z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12a10.5 10.5 0 0 1 14 0m-11 3.2a5.7 5.7 0 0 1 8 0M12 19h.01"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .8-9.9A6 6 0 0 1 19 10a4 4 0 0 1-.5 8Z"/><path d="m9 14 3-3 3 3m-3-3v7"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#dashboard" aria-label="Fieldline home">
+        <span class="brand-mark"><svg><use href="#i-pulse"/></svg></span>
+        <span class="brand-copy"><strong>fieldline</strong><small>RESILIENCE DESK</small></span>
+      </a>
+
+      <div class="workspace-switcher">
+        <span class="workspace-avatar">RB</span>
+        <span class="workspace-copy"><small>ACTIVE RESPONSE</small><strong>Riverbend Zone</strong></span>
+        <span class="switch-caret">⌄</span>
+      </div>
+
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="primary-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="dashboard"><svg><use href="#i-grid"/></svg><span>Situation board</span><span class="nav-count">06</span></button>
+        <button class="nav-item" data-view="report"><svg><use href="#i-plus"/></svg><span>Field report</span><span class="nav-dot"></span></button>
+        <button class="nav-item" data-view="network"><svg><use href="#i-radio"/></svg><span>Network relay</span></button>
+        <button class="nav-item" data-view="insights"><svg><use href="#i-chart"/></svg><span>Mission insights</span></button>
+      </nav>
+
+      <div class="sidebar-divider"></div>
+      <div class="nav-label">FIELD TEAMS</div>
+      <div class="team-list">
+        <div class="team-row"><span class="team-status status-green"></span><span>Northbank crew</span><small>04</small></div>
+        <div class="team-row"><span class="team-status status-amber"></span><span>East shelter team</span><small>03</small></div>
+        <div class="team-row"><span class="team-status status-blue"></span><span>Rapid medical unit</span><small>02</small></div>
+      </div>
+
+      <div class="sidebar-spacer"></div>
+      <div class="relay-card">
+        <div class="relay-card-top"><span class="relay-orbit"><svg><use href="#i-radio"/></svg></span><span class="relay-live"><i></i> MESH READY</span></div>
+        <strong>Local relay node</strong>
+        <p>Reports can hop across nearby devices while the backhaul is down.</p>
+        <button class="text-action" data-view="network">View network <svg><use href="#i-arrow"/></svg></button>
+      </div>
+      <div class="profile-row"><div class="profile-avatar">AN</div><div class="profile-copy"><strong>A. Nair</strong><small>Response coordinator</small></div><button class="more-button" aria-label="More profile options">···</button></div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu icon-button" id="mobileMenu" aria-label="Open navigation"><svg><use href="#i-menu"/></svg></button>
+        <div class="breadcrumbs"><span>RIVERBEND RESPONSE</span><b>/</b><strong id="crumbCurrent">SITUATION BOARD</strong><span class="demo-chip">DEMO SCENARIO</span></div>
+        <div class="topbar-actions">
+          <label class="search-box"><svg><use href="#i-search"/></svg><input id="globalSearch" type="search" placeholder="Search reports" aria-label="Search reports"><kbd>⌘ K</kbd></label>
+          <button class="icon-button notification-button" aria-label="Notifications"><svg><use href="#i-bell"/></svg><i></i></button>
+          <button class="network-pill" id="networkToggle"><span class="network-led"></span><span id="networkToggleLabel">Network stable</span><span class="toggle-track"><i></i></span></button>
+        </div>
+      </header>
+
+      <section class="view active" id="view-dashboard" data-title="SITUATION BOARD">
+        <div class="page-heading">
+          <div><div class="eyebrow"><span class="eyebrow-dot"></span> INCIDENT DESK <span class="eyebrow-sep">/</span> FLOOD RESPONSE</div><h1>Good morning, Asha <span class="wave">✳</span></h1><p class="page-subtitle">Here’s the latest across Riverbend. <span id="currentDateLabel">Response window active</span></p></div>
+          <div class="heading-actions"><span class="last-sync"><svg><use href="#i-clock"/></svg> Updated <strong id="lastUpdated">just now</strong></span><button class="button button-primary" data-view="report"><svg><use href="#i-plus"/></svg> Log a report</button></div>
+        </div>
+
+        <div class="alert-strip"><span class="alert-icon">!</span><div><strong>Floodgate 03 is under pressure</strong><span>New water-level report received near East Canal <b>· 4 min ago</b></span></div><button class="alert-link" data-view="network">Open response <svg><use href="#i-arrow"/></svg></button><button class="alert-close" aria-label="Dismiss alert">×</button></div>
+
+        <div class="stat-grid">
+          <article class="stat-card"><div class="stat-top"><span>Needs attention</span><span class="stat-icon icon-orange"><svg><use href="#i-pulse"/></svg></span></div><div class="stat-value"><strong id="statCritical">06</strong><span class="stat-delta delta-red">+2 <small>this hour</small></span></div><div class="stat-foot"><span class="mini-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span>Critical and urgent reports</span></div></article>
+          <article class="stat-card"><div class="stat-top"><span>Waiting to sync</span><span class="stat-icon icon-lime"><svg><use href="#i-cloud"/></svg></span></div><div class="stat-value"><strong id="statQueued">03</strong><span class="stat-delta delta-green" id="queueDelta">On device</span></div><div class="stat-foot"><span class="sync-ring"><i></i></span><span id="syncFoot">Safe in local outbox</span></div></article>
+          <article class="stat-card"><div class="stat-top"><span>Field teams</span><span class="stat-icon icon-blue"><svg><use href="#i-pin"/></svg></span></div><div class="stat-value"><strong>09</strong><span class="stat-delta delta-green">+1 <small>deployed</small></span></div><div class="stat-foot"><span class="avatar-stack"><i>NK</i><i>ES</i><i>RM</i><b>+6</b></span><span>Across 4 response areas</span></div></article>
+          <article class="stat-card"><div class="stat-top"><span>Network reach</span><span class="stat-icon icon-violet"><svg><use href="#i-radio"/></svg></span></div><div class="stat-value"><strong id="statReach">82<span class="value-unit">%</span></strong><span class="stat-delta delta-amber" id="reachDelta">Mesh standing by</span></div><div class="reach-bar"><span id="reachBar" style="width:82%"></span></div><div class="stat-foot"><span>3 relays active</span><span>View topology <button class="inline-arrow" data-view="network">→</button></span></div></article>
+        </div>
+
+        <div class="content-grid main-content-grid">
+          <article class="panel map-panel">
+            <div class="panel-heading"><div><div class="panel-kicker">LIVE FIELD PICTURE</div><h2>Response map <span class="live-indicator"><i></i> LIVE</span></h2></div><div class="panel-tools"><button class="small-select" id="mapLayerButton">Flood impact <span>⌄</span></button><button class="icon-button small-icon" id="fitMap" aria-label="Recenter map">⌖</button></div></div>
+            <div class="map-canvas" id="mapCanvas" aria-label="Illustrative map of Riverbend response reports">
+              <svg class="map-art" viewBox="0 0 900 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <defs><pattern id="mapGrid" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M44 0H0V44" fill="none" stroke="#d8e2dc" stroke-width="1" opacity=".55"/></pattern><pattern id="floodHatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="#49a8a0" stroke-width="2" opacity=".2"/></pattern></defs>
+                <rect width="900" height="500" fill="#eef2e9"/><rect width="900" height="500" fill="url(#mapGrid)"/>
+                <path d="M-40 150 C110 108 182 174 310 135 S526 65 680 106 S840 151 960 90 L960 210 C840 264 756 207 638 226 S414 302 296 261 S120 232 -40 286Z" fill="#c7e5df"/><path d="M-40 150 C110 108 182 174 310 135 S526 65 680 106 S840 151 960 90 L960 210 C840 264 756 207 638 226 S414 302 296 261 S120 232 -40 286Z" fill="url(#floodHatch)"/>
+                <path d="M-30 390 C120 338 202 404 324 358 S556 294 690 340 S840 388 950 334" fill="none" stroke="#fff" stroke-width="20"/><path d="M-30 390 C120 338 202 404 324 358 S556 294 690 340 S840 388 950 334" fill="none" stroke="#d6ddd3" stroke-width="2"/>
+                <g fill="none" stroke="#fff" stroke-width="13"><path d="M76 -20 182 520M293 -20 355 520M516 -30 473 520M735 -20 663 520M-30 315 940 278M-30 80 940 220M100 500 833 -20"/><path d="M20 465 899 60" stroke-width="7"/><path d="M140 -20 82 525M610 -20 813 530" stroke-width="7"/></g>
+                <g fill="none" stroke="#d7ddd4" stroke-width="1.5"><path d="M76 -20 182 520M293 -20 355 520M516 -30 473 520M735 -20 663 520M-30 315 940 278M-30 80 940 220M100 500 833 -20"/><path d="M20 465 899 60M140 -20 82 525M610 -20 813 530"/></g>
+                <g fill="#84948a" font-family="Arial,sans-serif" font-size="13" letter-spacing="2"><text x="150" y="105">NORTHBANK</text><text x="610" y="158">EAST CANAL</text><text x="340" y="420">OLD MARKET</text><text x="698" y="420">SOUTH RIDGE</text></g>
+                <g fill="#a8b59d"><rect x="209" y="288" width="22" height="15" rx="3"/><rect x="276" y="188" width="18" height="18" rx="3"/><rect x="568" y="272" width="30" height="20" rx="4"/><rect x="765" y="240" width="24" height="16" rx="3"/><rect x="406" y="115" width="20" height="15" rx="3"/></g>
+                <g class="map-label map-label-flood"><rect x="662" y="68" width="132" height="26" rx="13" fill="#fff"/><circle cx="677" cy="81" r="4" fill="#e7a249"/><text x="688" y="85" font-family="Arial,sans-serif" font-size="10" font-weight="700" fill="#53645e" letter-spacing="1">FLOOD WATCH</text></g>
+              </svg>
+              <div class="map-pins" id="mapPins"></div>
+              <div class="map-compass">N<span>↑</span></div>
+              <div class="map-legend"><span><i class="legend-critical"></i> Critical</span><span><i class="legend-urgent"></i> Urgent</span><span><i class="legend-routine"></i> Routine</span></div>
+              <div class="map-scale"><span></span> 500 m</div>
+              <div class="map-zoom"><button aria-label="Zoom in">+</button><button aria-label="Zoom out">−</button></div>
+              <div class="map-tooltip" id="mapTooltip"></div>
+            </div>
+            <div class="map-footer"><span><svg><use href="#i-pin"/></svg> Riverbend District <b>·</b> 4 zones</span><button class="text-action dark-action" data-view="network">Open full network map <svg><use href="#i-arrow"/></svg></button></div>
+          </article>
+
+          <article class="panel queue-panel">
+            <div class="panel-heading"><div><div class="panel-kicker">COORDINATOR PRIORITY QUEUE</div><h2>Needs a response <span class="queue-count" id="queueCount">06</span></h2></div><button class="more-button" aria-label="Queue options">···</button></div>
+            <div class="queue-tabs"><button class="queue-tab active" data-filter="actionable">Actionable <span id="actionCount">06</span></button><button class="queue-tab" data-filter="all">All reports</button></div>
+            <div class="queue-list" id="queueList"></div>
+            <button class="queue-more" data-view="insights">View all reports <svg><use href="#i-arrow"/></svg></button>
+          </article>
+        </div>
+
+        <div class="content-grid lower-grid">
+          <article class="panel report-table-panel"><div class="panel-heading"><div><div class="panel-kicker">LATEST FIELD INTELLIGENCE</div><h2>Recent reports</h2></div><div class="table-actions"><button class="small-select" id="reportFilter">All categories <span>⌄</span></button><button class="text-action dark-action" data-view="insights">See all <svg><use href="#i-arrow"/></svg></button></div></div><div class="report-table-wrap"><table class="report-table"><thead><tr><th>REPORT</th><th>LOCATION</th><th>PRIORITY</th><th>RECEIVED</th><th>STATUS</th></tr></thead><tbody id="reportRows"></tbody></table></div></article>
+          <article class="panel activity-panel"><div class="panel-heading"><div><div class="panel-kicker">RESPONSE LOG</div><h2>Field activity</h2></div><button class="more-button" aria-label="Activity options">···</button></div><div class="activity-list" id="activityList"></div></article>
+        </div>
+        <footer class="page-footer"><span>FIELDLINE <b>·</b> RESILIENT BY DESIGN</span><span>Prototype data is simulated <i></i> Local-first mode ready</span></footer>
+      </section>
+
+      <section class="view" id="view-report" data-title="FIELD REPORT">
+        <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-dot"></span> FIELD MODE <span class="eyebrow-sep">/</span> OFFLINE-READY INTAKE</div><h1>Capture what matters.</h1><p class="page-subtitle">Reports save on this device first, then travel when a path opens.</p></div><span class="device-badge"><span class="device-led"></span> DEVICE NODE <b>RVB-09</b></span></div>
+        <div class="field-layout">
+          <article class="panel field-form-panel">
+            <div class="form-panel-head"><div class="form-step"><span>01</span><div><strong>New field report</strong><small>Usually takes less than a minute</small></div></div><span class="encrypted-note"><svg><use href="#i-shield"/></svg> Signed on device</span></div>
+            <div class="offline-banner" id="offlineBanner"><span class="offline-icon"><svg><use href="#i-cloud"/></svg></span><span><strong>Offline-first capture is on</strong><small>Your report is stored locally before it is sent.</small></span><span class="safe-check"><svg><use href="#i-check"/></svg></span></div>
+            <form id="reportForm">
+              <div class="form-row"><label class="form-label" for="reportCategory">What kind of help is needed?<span>*</span></label><select id="reportCategory" name="category" required><option value="medical">Medical support</option><option value="water">Safe water</option><option value="rescue">Rescue / evacuation</option><option value="shelter">Shelter / supplies</option><option value="infrastructure">Road / infrastructure</option><option value="other">Other urgent need</option></select></div>
+              <fieldset class="form-row severity-field"><legend class="form-label">How urgent is it?<span>*</span></legend><div class="severity-options"><label class="severity-choice selected"><input type="radio" name="severity" value="critical" checked><span class="severity-dot dot-critical"></span><span><b>Critical</b><small>Immediate danger</small></span></label><label class="severity-choice"><input type="radio" name="severity" value="urgent"><span class="severity-dot dot-urgent"></span><span><b>Urgent</b><small>Needs help soon</small></span></label><label class="severity-choice"><input type="radio" name="severity" value="routine"><span class="severity-dot dot-routine"></span><span><b>Routine</b><small>Can be scheduled</small></span></label></div></fieldset>
+              <div class="form-row"><label class="form-label" for="reportSummary">Describe the situation<span>*</span></label><div class="textarea-wrap"><textarea id="reportSummary" name="summary" rows="4" maxlength="280" required placeholder="What happened? Who needs help? Add the detail a response team needs first."></textarea><button type="button" class="voice-button" id="voiceButton" title="Use speech to enter a report"><svg><use href="#i-mic"/></svg><span>Voice</span></button></div><div class="field-hint"><span>Short, clear details help the right team act.</span><span id="charCount">0 / 280</span></div></div>
+              <div class="form-grid-two"><div class="form-row"><label class="form-label" for="reportLocation">Nearest landmark</label><select id="reportLocation" name="location"><option value="Northbank Clinic">Northbank Clinic</option><option value="East Canal Shelter">East Canal Shelter</option><option value="Old Market Bridge">Old Market Bridge</option><option value="Riverbend School">Riverbend School</option><option value="South Ridge Ward">South Ridge Ward</option></select></div><div class="form-row"><label class="form-label" for="reporterName">Reported by</label><input id="reporterName" name="reporter" maxlength="40" placeholder="Name or team ID" value="Northbank crew"></div></div>
+              <div class="location-confirm"><span class="location-pin"><svg><use href="#i-pin"/></svg></span><span><strong id="locationName">Northbank Clinic, Riverbend</strong><small id="coordinates">19.0761° N · 72.8774° E <b>· GPS estimate</b></small></span><button type="button" class="location-refresh" id="gpsButton">Refresh location</button></div>
+              <div class="form-submit-row"><span class="form-privacy"><svg><use href="#i-shield"/></svg> Report envelope is integrity-signed</span><button type="submit" class="button button-primary submit-report"><svg><use href="#i-cloud"/></svg> <span id="submitLabel">Save report</span><span class="button-key">⌘ ↵</span></button></div>
+            </form>
+          </article>
+          <aside class="field-side-column">
+            <article class="panel field-status-panel"><div class="side-card-heading"><div><div class="panel-kicker">YOUR OUTBOX</div><h3>Device queue</h3></div><span class="outbox-count" id="outboxCount">03</span></div><div class="outbox-status"><span class="outbox-icon"><svg><use href="#i-cloud"/></svg></span><div><strong id="outboxStatus">Ready to relay</strong><small id="outboxSubstatus">3 reports waiting for a path</small></div></div><div class="outbox-progress"><span id="outboxProgress" style="width:36%"></span></div><div class="outbox-foot"><span>Storage used</span><strong>0.8 MB <small>of 50 MB</small></strong></div><button class="button button-outline full-button" id="syncNow"><svg><use href="#i-radio"/></svg> Sync outbox now</button></article>
+            <article class="panel field-guidance"><div class="guidance-icon"><svg><use href="#i-pulse"/></svg></div><div class="panel-kicker">WHEN SIGNAL DROPS</div><h3>Keep moving.<br><em>Your report stays safe.</em></h3><p>Fieldline keeps a signed copy on this device. It will retry over internet, mesh relay, or a gateway when one is available.</p><div class="relay-route"><span class="route-node route-device">YOU</span><i></i><span class="route-node route-mesh">MESH</span><i></i><span class="route-node route-hub">HUB</span></div><div class="relay-route-labels"><span>device</span><span>relay</span><span>coordinator</span></div></article>
+            <article class="voice-note"><span class="voice-note-icon"><svg><use href="#i-mic"/></svg></span><div><strong>Hands-free capture</strong><p>Use voice-to-text where your browser supports it. Review the transcript before saving.</p></div></article>
+          </aside>
+        </div>
+      </section>
+
+      <section class="view" id="view-network" data-title="NETWORK RELAY">
+        <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-dot"></span> COMMUNICATION LAYER <span class="eyebrow-sep">/</span> RESILIENT ROUTING</div><h1>Every signal finds a way.</h1><p class="page-subtitle">A transport-aware reporting stack, designed for partial connectivity.</p></div><button class="button button-dark" id="networkScenario"><svg><use href="#i-radio"/></svg> Run outage simulation</button></div>
+        <div class="network-hero panel"><div class="network-hero-copy"><div class="panel-kicker">RIVERBEND COMMUNICATION FABRIC</div><h2 id="networkHeadline">Three paths. One reliable picture.</h2><p id="networkDescription">Field reports move over the strongest available route. If the uplink drops, nearby nodes hold and forward them until a gateway returns.</p><div class="network-mode-row"><span class="mode-pill" id="modePill"><i></i> NORMAL OPERATION</span><span class="network-meta">Last route check <b>12 seconds ago</b></span></div></div><div class="network-hero-visual"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="network-node node-field"><span><svg><use href="#i-pin"/></svg></span><small>FIELD</small></div><div class="network-node node-relay"><span><svg><use href="#i-radio"/></svg></span><small>RELAY</small></div><div class="network-node node-command"><span><svg><use href="#i-grid"/></svg></span><small>COMMAND</small></div><svg class="route-line route-a" viewBox="0 0 180 100"><path d="M3 75 Q90 0 174 45"/></svg><svg class="route-line route-b" viewBox="0 0 180 100"><path d="M3 75 Q84 128 174 45"/></svg><span class="route-packet packet-a"></span><span class="route-packet packet-b"></span></div></div>
+        <div class="transport-grid">
+          <article class="panel transport-card"><div class="transport-head"><span class="transport-icon internet-icon"><svg><use href="#i-wifi"/></svg></span><span class="transport-state state-healthy" id="internetState"><i></i> HEALTHY</span></div><div class="transport-name">Cellular / Wi-Fi</div><div class="transport-detail">Primary uplink <span>LTE · 4G</span></div><div class="transport-meter"><span style="width:82%" id="internetMeter"></span></div><div class="transport-foot"><span>82% zone reach</span><span>12–28 kbps</span></div></article>
+          <article class="panel transport-card"><div class="transport-head"><span class="transport-icon lora-icon"><svg><use href="#i-radio"/></svg></span><span class="transport-state state-ready" id="loraState"><i></i> STANDBY</span></div><div class="transport-name">LoRa gateway bridge</div><div class="transport-detail">Long-range fallback <span>Sub-GHz*</span></div><div class="transport-meter"><span style="width:61%"></span></div><div class="transport-foot"><span>Est. reach 4.2 km</span><span>Low bandwidth</span></div></article>
+          <article class="panel transport-card"><div class="transport-head"><span class="transport-icon mesh-icon"><svg><use href="#i-pulse"/></svg></span><span class="transport-state state-healthy"><i></i> 03 NODES</span></div><div class="transport-name">Opportunistic mesh</div><div class="transport-detail">Store-and-forward relay <span>LoRa · BLE / USB</span></div><div class="relay-mini-graph"><i></i><i></i><i></i><i></i><i></i><span></span><b></b></div><div class="transport-foot"><span>2 hops available</span><span>Signed envelope demo</span></div></article>
+        </div>
+        <div class="content-grid network-lower-grid">
+          <article class="panel architecture-panel"><div class="panel-heading"><div><div class="panel-kicker">BUILT FOR THE LAST MILE</div><h2>Communication stack</h2></div><span class="stack-chip">PROTOTYPE ARCHITECTURE</span></div><div class="stack-flow">
+            <div class="stack-layer"><span class="stack-num">01</span><div class="stack-layer-icon"><svg><use href="#i-grid"/></svg></div><div class="stack-copy"><strong>Field edge</strong><span>Installable PWA · Service Worker · IndexedDB outbox</span></div><span class="stack-tag">OFFLINE FIRST</span></div><div class="stack-connector"><i></i><span>Signed envelope · UUID idempotency key</span><i></i></div>
+            <div class="stack-layer"><span class="stack-num">02</span><div class="stack-layer-icon"><svg><use href="#i-radio"/></svg></div><div class="stack-copy"><strong>Adaptive transport</strong><span>HTTPS / WebSocket · SMS/USSD gateway · LoRa/Meshtastic bridge</span></div><span class="stack-tag tag-lime">STORE + FORWARD</span></div><div class="stack-connector"><i></i><span>Deduplicate · order · acknowledge</span><i></i></div>
+            <div class="stack-layer"><span class="stack-num">03</span><div class="stack-layer-icon"><svg><use href="#i-shield"/></svg></div><div class="stack-copy"><strong>Response core</strong><span>Fastify API · PostgreSQL/PostGIS · event queue</span></div><span class="stack-tag">COORDINATOR VIEW</span></div>
+          </div><p class="stack-note"><span>✳</span> Prototype mode simulates the alternate transports. A production LoRa / Meshtastic bridge needs a paired gateway and regional frequency configuration.</p></article>
+          <article class="panel transmission-panel"><div class="panel-heading"><div><div class="panel-kicker">TRANSMISSION TRACE</div><h2>Recent relay events</h2></div><span class="secure-chip"><svg><use href="#i-shield"/></svg> SIGNED</span></div><div class="trace-list" id="traceList"></div><button class="trace-more" data-view="insights">Open delivery report <svg><use href="#i-arrow"/></svg></button></article>
+        </div>
+        <footer class="page-footer"><span>FIELDLINE <b>·</b> TRANSPORT-AWARE BY DESIGN</span><span>*Frequency shown for demo; configure to local regulations <i></i></span></footer>
+      </section>
+
+      <section class="view" id="view-insights" data-title="MISSION INSIGHTS">
+        <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-dot"></span> DECISION SUPPORT <span class="eyebrow-sep">/</span> EXPLAINABLE PRIORITY</div><h1>See the need behind the signal.</h1><p class="page-subtitle">A shared, time-aware picture for teams working with incomplete information.</p></div><span class="window-chip"><svg><use href="#i-clock"/></svg> Last 24 hours <b>⌄</b></span></div>
+        <div class="insight-kpis"><article class="panel insight-kpi"><span>Reports received</span><strong id="insightReceived">128</strong><small><i>↑ 18%</i> vs prior window</small></article><article class="panel insight-kpi"><span>Median time to triage</span><strong>06<span>m</span></strong><small><i>↓ 2 min</i> since shift start</small></article><article class="panel insight-kpi"><span>Delivery via relay</span><strong>31<span>%</span></strong><small><i class="neutral-trend">↔ steady</i> across low-signal areas</small></article><article class="panel insight-kpi"><span>Duplicate clusters</span><strong id="duplicateStat">04</strong><small>Reviewed before dispatch</small></article></div>
+        <div class="content-grid insight-main-grid"><article class="panel chart-panel"><div class="panel-heading"><div><div class="panel-kicker">INCOMING NEEDS</div><h2>Report volume by hour</h2></div><span class="chart-key"><i></i> Reports <i></i> Critical</span></div><div class="chart-area"><div class="chart-ylabels"><span>30</span><span>20</span><span>10</span><span>0</span></div><svg viewBox="0 0 700 250" preserveAspectRatio="none" class="volume-chart"><defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#7fc3aa" stop-opacity=".35"/><stop offset="1" stop-color="#7fc3aa" stop-opacity="0"/></linearGradient></defs><path class="chart-gridline" d="M0 20H700M0 85H700M0 150H700M0 215H700"/><path class="chart-area-fill" d="M0 186 C40 178 55 145 90 154 S136 192 175 151 S230 99 265 124 S310 171 350 132 S394 78 435 110 S480 159 525 92 S575 62 610 94 S660 127 700 48 V220 H0Z"/><path class="chart-line" d="M0 186 C40 178 55 145 90 154 S136 192 175 151 S230 99 265 124 S310 171 350 132 S394 78 435 110 S480 159 525 92 S575 62 610 94 S660 127 700 48"/><path class="critical-line" d="M0 214 C60 210 70 199 110 204 S160 217 205 194 S250 185 290 200 S355 194 397 169 S455 184 500 159 S552 150 590 174 S650 163 700 142"/><circle cx="700" cy="48" r="5" class="chart-current"/></svg><div class="chart-xlabels"><span>06:00</span><span>09:00</span><span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span><span>NOW</span></div></div><div class="chart-callout"><span class="chart-callout-dot"></span><strong>Spike at 17:00</strong><span>Coincides with rising water level at East Canal. 6 reports in 20 minutes.</span></div></article>
+          <article class="panel priority-model-panel"><div class="panel-kicker">PRIORITY EXPLAINER</div><h2>Urgency is visible.</h2><p>Every ranked report shows the factors that moved it up the queue. Coordinators stay in control.</p><div class="priority-formula"><div><span>Severity</span><b>× 0.50</b><i style="width:86%"></i></div><div><span>Time waiting</span><b>× 0.25</b><i style="width:48%"></i></div><div><span>Nearby reports</span><b>× 0.15</b><i style="width:35%"></i></div><div><span>Access risk</span><b>× 0.10</b><i style="width:26%"></i></div></div><div class="human-review"><span><svg><use href="#i-shield"/></svg></span><div><strong>Human-reviewed dispatch</strong><small>Score recommends; coordinator decides.</small></div></div></article></div>
+        <div class="panel insight-table-panel"><div class="panel-heading"><div><div class="panel-kicker">REPORT REGISTER</div><h2>All field reports</h2></div><label class="table-search"><svg><use href="#i-search"/></svg><input id="insightSearch" type="search" placeholder="Filter by need or location"></label></div><div class="report-table-wrap"><table class="report-table insight-table"><thead><tr><th>REPORT</th><th>LOCATION</th><th>PRIORITY</th><th>RECEIVED</th><th>SYNC</th><th>STATUS</th></tr></thead><tbody id="insightRows"></tbody></table></div></div>
+      </section>
+    </main>
+  </div>
+  <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+  <div class="modal-backdrop" id="reportModal" hidden><div class="modal-card"><button class="modal-close" id="modalClose" aria-label="Close report"><svg><use href="#i-close"/></svg></button><div class="modal-kicker">FIELD REPORT DETAIL</div><div id="modalContent"></div></div></div>
+</body>
+</html>
