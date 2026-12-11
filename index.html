@@ -14,6 +14,7 @@
   <script src="voice.js" defer></script>
   <script src="app.js" defer></script>
   <script src="flood.js" defer></script>
+  <script type="module" src="intro3d.js"></script>
 </head>
 <body>
 <section class="intro" id="intro" aria-labelledby="introTitle" hidden>
@@ -24,25 +25,38 @@
       <button class="intro-skip" data-intro-enter type="button">Skip to dashboard →</button>
     </header>
 
-    <div class="intro-hero">
-      <div class="intro-hero-copy">
+    <div class="stage" data-mode="without">
+      <canvas id="introScene" aria-label="3D animation: a river valley flooding, first without warning and then with Fieldline alerts"></canvas>
+      <div class="stage-copy">
         <p class="intro-kicker">FLOOD EARLY-WARNING ALERT SYSTEM · SDG 11.5 &amp; 13.1</p>
-        <h1 id="introTitle">Warnings that arrive <em>before</em> the water does, even when the network drops.</h1>
-        <p class="intro-lede">Fieldline turns noisy river-gauge readings into clear watch, warning and danger alerts. It estimates how long until each gauge reaches danger, sends short alerts in English, हिंदी and मराठी, and gives the response team one board for sensor alerts and ground reports.</p>
+        <h1 id="introTitle">Warnings that arrive <em>before</em> the water does.</h1>
+        <p class="intro-lede">Fieldline turns noisy river-gauge readings into clear watch, warning and danger alerts. It predicts when each gauge will reach danger, sends short alerts in English, हिंदी and मराठी, and gives the response team one board for sensor alerts and ground reports, even when the network drops.</p>
         <div class="intro-cta">
           <button class="intro-btn primary" data-intro-enter type="button">Enter dashboard <span>→</span></button>
           <a class="intro-btn" href="./app.html" target="_blank" rel="noopener">📱 Resident app</a>
-          <button class="intro-btn ghost" data-intro-enter="report" type="button">🎙 Log a field report</button>
+          <button class="intro-btn ghost" data-intro-enter="report" type="button">🎙 Field report</button>
         </div>
         <p class="intro-live" id="introLive"><i></i> Connecting to live gauges…</p>
       </div>
-      <ol class="intro-flow" aria-label="How Fieldline works">
+      <div class="stage-hud">
+        <div class="stage-modes" role="group" aria-label="Story">
+          <button type="button" data-stage-mode="without" aria-pressed="true">Without warning</button>
+          <button type="button" data-stage-mode="with" aria-pressed="false">With Fieldline</button>
+          <button type="button" class="stage-replay" id="stageReplay" aria-label="Replay">↻</button>
+        </div>
+        <div class="stage-row"><span class="stage-clock" id="stageClock">06:00</span><span class="stage-level" id="stageLevel" data-level="none">NO SYSTEM</span></div>
+        <p class="stage-caption in" id="stageCaption">Floods give warning signs, but they rarely reach people in time.</p>
+        <div class="stage-stat"><b id="stageStat">0</b><span id="stageStatLabel">people trapped by rising water</span></div>
+        <div class="stage-progress"><i id="stageProgress"></i></div>
+      </div>
+      <p class="stage-hint">Drag the pointer to look around · the story loops: without warning, then with Fieldline</p>
+    </div>
+    <ol class="intro-flow" aria-label="How Fieldline works">
         <li><b>01 Sense</b><span>5 river gauges send water level and rainfall every 10 minutes.</span></li>
         <li><b>02 Clean</b><span>Spikes are rejected and readings smoothed. Offline or stuck sensors are flagged, and an upstream gauge is used instead.</span></li>
         <li><b>03 Decide</b><span>Rate of rise plus time to the danger mark give normal, watch, warning or danger. Every alert states the rule that fired.</span></li>
         <li><b>04 Warn &amp; respond</b><span>SMS-length alerts in 3 languages with delivery retries, a resident app, offline field reports and a coordinator desk.</span></li>
       </ol>
-    </div>
 
     <div class="intro-grid">
       <article class="intro-card">

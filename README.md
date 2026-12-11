@@ -77,7 +77,7 @@ Errors are specific: a blocked microphone, no speech heard, or no credits on the
 
 ## Demo path (about 3 minutes)
 
-0. **Landing page.** The first visit opens an overview: the problem, why it matters, how Fieldline works and who uses it, with a live status line. Click **Enter dashboard**. Clicking the Fieldline logo opens it again.
+0. **Landing page.** The first visit opens an animated 3D river valley (Three.js, loaded from a CDN). It plays the same flood twice: **without warning**, people are trapped on roofs; **with Fieldline**, gauges spot the rise, an SMS alert goes out and residents reach high ground in time. Below it: how Fieldline works, the problem, why it matters and who uses it, with a live status line. Without internet the animation is skipped and the rest of the page still works. Click **Enter dashboard**. Clicking the Fieldline logo opens it again.
 1. **Flood warning** (the landing page). Five gauge cards each show a trend chart, smoothed level, rate of rise, time to danger, and *why* the gauge is at its level.
 2. Press **▶ Replay** to watch the morning unfold:
    - WATCH on rising rain

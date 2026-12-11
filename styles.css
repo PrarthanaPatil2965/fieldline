@@ -263,3 +263,50 @@
 .intro-live i{display:inline-block;vertical-align:1px;margin-right:6px}
 .intro-stat{grid-template-columns:104px 1fr}
 .intro-stat b{font-size:23px;white-space:nowrap;min-width:0}
+
+/* 3D story stage on the landing page */
+.intro-inner{max-width:1360px}
+.stage{position:relative;height:min(76vh,700px);min-height:560px;margin-top:18px;border-radius:28px;overflow:hidden;border:1px solid rgba(255,255,255,.08);background:radial-gradient(900px 500px at 70% 40%,rgba(42,159,192,.25),transparent 60%),radial-gradient(600px 400px at 90% 90%,rgba(216,240,120,.1),transparent 60%),#0e1c1b}
+#introScene{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .8s}
+.stage.has-3d #introScene{opacity:1}
+.stage:before{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(14,28,27,.94) 0%,rgba(14,28,27,.78) 30%,rgba(14,28,27,0) 56%),linear-gradient(0deg,rgba(14,28,27,.55),transparent 30%)}
+.stage-copy{position:absolute;z-index:2;left:44px;top:50%;transform:translateY(-52%);max-width:520px}
+.stage-copy h1{font-size:clamp(32px,3.6vw,52px)}
+.stage-copy .intro-lede{font-size:15px}
+.stage-hud{position:absolute;z-index:2;right:20px;bottom:20px;width:min(430px,40%);padding:16px;border-radius:20px;background:rgba(12,24,23,.7);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.stage-modes{display:flex;gap:6px;padding:4px;border-radius:13px;background:rgba(255,255,255,.06)}
+.stage-modes button{flex:1;height:34px;border:0;border-radius:10px;background:none;color:#a9bbb3;font:600 12.5px/1 inherit;cursor:pointer}
+.stage-modes button[aria-pressed=true]{background:#fff;color:#13252b}
+.stage[data-mode=with] .stage-modes button[data-stage-mode=with][aria-pressed=true]{background:var(--lime)}
+.stage[data-mode=without] .stage-modes button[data-stage-mode=without][aria-pressed=true]{background:#ff7a6a;color:#2a0f0b}
+.stage-modes .stage-replay{flex:0 0 38px;font-size:16px}
+.stage-row{display:flex;align-items:center;justify-content:space-between;margin:13px 2px 6px}
+.stage-clock{font:600 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cfe0d8}
+.stage-level{font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;padding:5px 8px;border-radius:999px;background:rgba(255,255,255,.08);color:#a9bbb3}
+.stage-level[data-level=normal]{background:rgba(90,209,154,.18);color:#7fe0b2}
+.stage-level[data-level=warning]{background:rgba(240,138,75,.2);color:#ffb07f}
+.stage-level[data-level=danger]{background:rgba(255,90,74,.25);color:#ff9a8d}
+.stage-caption{margin:0 2px;min-height:44px;font-size:14.5px;line-height:1.45;color:#fff}
+.stage-caption.in{animation:capIn .45s ease}
+@keyframes capIn{from{opacity:0;transform:translateY(5px)}}
+.stage-stat{display:flex;align-items:baseline;gap:10px;margin:10px 2px 12px}
+.stage-stat b{font-size:28px;letter-spacing:-.03em;color:#ff8a7a;font-variant-numeric:tabular-nums}
+.stage[data-mode=with] .stage-stat b{color:var(--lime)}
+.stage-stat span{font-size:12.5px;color:#a9bbb3}
+.stage-progress{height:3px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.stage-progress i{display:block;height:100%;width:0;background:#ff7a6a}
+.stage[data-mode=with] .stage-progress i{background:var(--lime)}
+.stage-hint{position:absolute;z-index:2;left:44px;bottom:16px;margin:0;font-size:11px;color:#6f857b}
+.intro-flow{grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0;padding:0;background:none;border:0}
+.intro-flow li{padding:16px 16px 16px 40px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+.intro-flow li:not(:last-child):after{display:none}
+@media (max-width:900px){
+  .stage{height:auto;min-height:0;display:flex;flex-direction:column}
+  #introScene{position:relative;height:340px;order:1}
+  .stage:before{display:none}
+  .stage-copy{position:static;transform:none;padding:22px 20px 6px;order:0}
+  .stage-hud{position:static;width:auto;margin:0 12px 12px;order:2}
+  .stage-hint{display:none}
+  .intro-flow{grid-template-columns:1fr 1fr}
+}
+@media (max-width:900px){#introScene{order:0;height:300px}.stage-copy{order:1}.stage-hud{order:2}}
