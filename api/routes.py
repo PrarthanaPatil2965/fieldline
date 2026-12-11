@@ -136,3 +136,50 @@ async def flood_ack(request: Request, payload: Any = Body(default_factory=dict),
     key = payload.get("key") if isinstance(payload, dict) else None
     result = await run_in_threadpool(request.app.state.flood_store.acknowledge, key, session["user"])
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+# ---------- SMS broadcast (simulated gateway) ----------
+def _alert_key(payload: Any) -> str:
+    key = payload.get("key") if isinstance(payload, dict) else None
+    if not isinstance(key, str) or not 3 <= len(key) <= 120:
+        raise HttpError(400, "invalid_broadcast", "key is required")
+    return key
+
+
+@router.post("/flood/alerts/broadcast", tags=["flood"])
+async def flood_broadcast(
+    request: Request,
+    payload: Any = Body(default_factory=dict),
+    _: dict = Depends(require_coordinator),
+) -> JSONResponse:
+    if not isinstance(payload, dict):
+        raise HttpError(400, "invalid_broadcast", "Body must be a JSON object")
+    key = _alert_key(payload)
+    alert = await run_in_threadpool(request.app.state.flood_store.find_alert, key)
+    if not alert:
+        raise HttpError(400, "invalid_broadcast", "No alert with that key")
+    zones = request.app.state.flood_store.zones_for_alert(alert)
+    result = await run_in_threadpool(request.app.state.sms_gateway.queue, alert, zones)
+    return JSONResponse({"ok": True, **result}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/flood/broadcasts", tags=["flood"])
+async def flood_broadcasts(request: Request) -> JSONResponse:
+    result = await run_in_threadpool(request.app.state.sms_gateway.broadcasts)
+    return JSONResponse({"broadcasts": result}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/flood/broadcasts/retry", tags=["flood"])
+async def flood_broadcast_retry(
+    request: Request,
+    payload: Any = Body(default_factory=dict),
+    _: dict = Depends(require_coordinator),
+) -> JSONResponse:
+    if not isinstance(payload, dict):
+        raise HttpError(400, "invalid_broadcast", "Body must be a JSON object")
+    key = _alert_key(payload)
+    alert = await run_in_threadpool(request.app.state.flood_store.find_alert, key)
+    if not alert:
+        raise HttpError(400, "invalid_broadcast", "No alert with that key")
+    result = await run_in_threadpool(request.app.state.sms_gateway.retry, key)
+    return JSONResponse({"ok": True, **result}, headers={"Cache-Control": "no-store"})

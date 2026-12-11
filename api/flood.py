@@ -27,6 +27,7 @@ import time
 from statistics import median
 from typing import Any, Callable
 
+from . import alert_i18n
 from .db import Database
 from .store import HttpError
 
@@ -130,28 +131,58 @@ def classify(level: float, rate: float | None, eta: float | None, rain: float | 
     return "normal", [f"level {level:.2f} m below watch {t['watch']:.2f} m and steady"]
 
 
-def _message(kind: str, level: str, name: str, cur: dict[str, Any], t: dict[str, float], extra: str = "") -> str:
+def _message_params(kind: str, level: str, name: str, cur: dict[str, Any], t: dict[str, float], extra: str = "") -> tuple[str, dict[str, Any]]:
+    """Pick the template and fill its parameters (sensor, level, rate, ETA...)."""
     lvl = cur.get("smoothed")
     rate = cur.get("rateCmH")
     eta = cur.get("etaMin")
+    params: dict[str, Any] = {
+        "name": name,
+        "level_m": f"{lvl:.2f}" if lvl is not None else "--",
+        "level": level,
+        "rate": f"{max(rate or 0, 0):.0f}",
+        "eta": f"{eta:.0f}" if eta else "",
+        "minutes": extra or "0",
+        "jump": extra or "0.0",
+        "danger_m": f"{t['danger']:.1f}",
+    }
     if kind == "offline":
-        text = f"SENSOR OFFLINE: No data from {name} for {extra} min. Treat the area as {level.upper()} until a team checks it."
+        template = "offline"
     elif kind == "stuck":
-        text = f"SENSOR CHECK: {name} has read exactly {lvl:.2f} m for over {STUCK_MIN} min. Readings may be wrong; send a team to verify."
+        template = "stuck"
+        params["minutes"] = str(STUCK_MIN)
     elif kind == "recovered":
-        text = f"SENSOR BACK: {name} is reporting again. Latest level {lvl:.2f} m."
+        template = "recovered"
     elif kind == "spike":
-        text = f"IGNORED: {name} sent a sudden {extra} m jump, likely a sensor glitch. Using smoothed level {lvl:.2f} m."
+        template = "spike"
     elif level == "danger":
-        text = f"DANGER: River at {name} is {lvl:.2f} m, above the danger mark ({t['danger']:.1f} m). Move to higher ground now."
+        template = "danger"
     elif level == "warning":
-        when = f"Danger level in about {eta:.0f} min." if eta else f"Level {lvl:.2f} m."
-        text = f"WARNING: River at {name} rising {max(rate or 0, 0):.0f} cm/h. {when} Prepare to evacuate."
+        template = "warning" if eta else "warning_level"
     elif level == "watch":
-        text = f"WATCH: River at {name} is {lvl:.2f} m and rising {max(rate or 0, 0):.0f} cm/h. Stay alert and keep your phone on."
+        template = "watch"
     else:
-        text = f"ALL CLEAR: River at {name} is back to normal ({lvl:.2f} m). Keep following official advice."
-    return text[:SMS_LIMIT]
+        template = "allclear"
+    return template, params
+
+
+def _message(kind: str, level: str, name: str, cur: dict[str, Any], t: dict[str, float], extra: str = "") -> dict[str, str]:
+    """Every language version of one alert, built from templates + parameters."""
+    template, params = _message_params(kind, level, name, cur, t, extra)
+    return alert_i18n.render_all(template, params)
+
+
+def _sms_info(messages: dict[str, str]) -> dict[str, dict[str, int]]:
+    """Character count and SMS segments per language (GSM-7 vs UCS-2)."""
+    info: dict[str, dict[str, int]] = {}
+    for lang, text in messages.items():
+        limit = alert_i18n.segment_limit(lang)
+        info[lang] = {
+            "chars": len(text),
+            "segments": alert_i18n.segments_for(text, lang),
+            "limit": limit,
+        }
+    return info
 
 
 def analyse_sensor(sensor: dict[str, Any], rows: list[dict[str, Any]], cursor_ts: int, upstream_level_at: Callable[[int], str] | None = None) -> dict[str, Any]:
@@ -169,9 +200,11 @@ def analyse_sensor(sensor: dict[str, Any], rows: list[dict[str, Any]], cursor_ts
     last_data_ts = None
 
     def emit(ts: int, kind: str, new_level: str, why: list[str], extra: str = "") -> None:
+        messages = _message(kind, new_level, sensor["name"], cur, t, extra)
         alerts.append({
             "key": f"{sensor['id']}|{ts}|{kind}", "ts": ts, "sensorId": sensor["id"], "sensor": sensor["name"],
-            "kind": kind, "level": new_level, "message": _message(kind, new_level, sensor["name"], cur, t, extra),
+            "kind": kind, "level": new_level, "message": messages["en"], "messages": messages,
+            "sms": _sms_info(messages),
             "reason": "; ".join(why), "etaMin": cur.get("etaMin"), "rateCmH": cur.get("rateCmH"),
         })
 
@@ -334,6 +367,27 @@ class FloodStore:
         with self.db.transaction() as conn:
             conn.execute("INSERT OR REPLACE INTO alert_acks (alert_key, by, at) VALUES (?, ?, ?)", (key, by, int(self.now())))
         return {"ok": True}
+
+    def find_alert(self, key: str) -> dict[str, Any] | None:
+        """Look up one alert by its stable key (sensor|ts|kind)."""
+        state = self.state()
+        for alert in state["alerts"]:
+            if alert["key"] == key:
+                return alert
+        return None
+
+    def zones_for_alert(self, alert: dict[str, Any]) -> list[str]:
+        """Sensor zones to warn: the alert's own zone, plus the next one
+        downstream when the alert is DANGER (the flood wave travels down)."""
+        with self.db.lock:
+            rows = self.db.conn.execute("SELECT id FROM sensors ORDER BY river_km").fetchall()
+        order = [row["id"] for row in rows]
+        zones = [alert["sensorId"]]
+        if alert.get("level") == "danger" and alert["sensorId"] in order:
+            index = order.index(alert["sensorId"])
+            if index + 1 < len(order):
+                zones.append(order[index + 1])
+        return zones
 
     def state(self, step: int | None = None) -> dict[str, Any]:
         with self.db.lock:

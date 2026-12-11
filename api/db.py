@@ -98,6 +98,31 @@ CREATE TABLE IF NOT EXISTS alert_acks (
     by        TEXT NOT NULL,
     at        INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS residents (
+    id             INTEGER PRIMARY KEY,
+    name           TEXT NOT NULL,
+    zone_sensor_id TEXT NOT NULL REFERENCES sensors(id) ON DELETE CASCADE,
+    phone          TEXT NOT NULL,                  -- synthetic: +91 90000 000NN
+    lang           TEXT NOT NULL CHECK (lang IN ('en', 'hi', 'mr'))
+);
+CREATE INDEX IF NOT EXISTS residents_zone ON residents(zone_sensor_id);
+
+CREATE TABLE IF NOT EXISTS sms_messages (
+    id              INTEGER PRIMARY KEY,
+    alert_key       TEXT NOT NULL,                 -- sensor|ts|kind, stable across recomputation
+    resident_id     INTEGER NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    lang            TEXT NOT NULL,
+    text            TEXT NOT NULL,
+    status          TEXT NOT NULL CHECK (status IN ('queued', 'sent', 'delivered', 'failed')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0,   -- simulated gateway scheduling
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    UNIQUE (alert_key, resident_id)               -- a broadcast never duplicates a resident
+);
+CREATE INDEX IF NOT EXISTS sms_messages_alert ON sms_messages(alert_key);
 """
 
 
