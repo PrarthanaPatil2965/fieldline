@@ -43,6 +43,7 @@
   let syncing = false;
   let syncAgain = false;
   let db = null;
+  let storagePersistent = false;
   const memory = { outbox: new Map(), meta: new Map() };
 
   // ---------- small helpers ----------
@@ -93,11 +94,22 @@
   }
   function idb(store, mode, fn) {
     return new Promise(function (resolve) {
+      let transaction;
+      let result;
+      let settled = false;
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      }
       try {
-        const req = fn(db.transaction(store, mode).objectStore(store));
-        req.onsuccess = function () { resolve(req.result); };
-        req.onerror = function () { resolve(undefined); };
-      } catch (_) { resolve(undefined); }
+        transaction = db.transaction(store, mode);
+        const req = fn(transaction.objectStore(store));
+        req.onsuccess = function () { result = req.result; };
+        req.onerror = function () { finish(undefined); };
+        transaction.oncomplete = function () { finish(result); };
+        transaction.onerror = transaction.onabort = function () { finish(undefined); };
+      } catch (_) { finish(undefined); }
     });
   }
   function storeGetAll(store) { return db ? idb(store, 'readonly', function (s) { return s.getAll(); }).then(function (r) { return r || []; }) : Promise.resolve(Array.from(memory[store].values())); }
@@ -106,8 +118,13 @@
     const isKey = function (v) { return typeof CryptoKey !== 'undefined' && v instanceof CryptoKey; };
     const copy = JSON.parse(JSON.stringify(value, function (k, v) { return isKey(v) ? undefined : v; }));
     if (store === 'meta' && value.privateKey) copy.privateKey = value.privateKey; // CryptoKey survives structured clone
-    if (!db) { memory[store].set(value.key || value.id, copy); return Promise.resolve(); }
-    return idb(store, 'readwrite', function (s) { return s.put(copy); });
+    if (!db) { memory[store].set(value.key || value.id, copy); storagePersistent = false; return Promise.resolve(false); }
+    return idb(store, 'readwrite', function (s) { return s.put(copy); }).then(function (key) {
+      if (key !== undefined) return true;
+      memory[store].set(value.key || value.id, copy);
+      storagePersistent = false;
+      return false;
+    });
   }
   function storeClear(store) { if (!db) { memory[store].clear(); return Promise.resolve(); } return idb(store, 'readwrite', function (s) { return s.clear(); }); }
 
@@ -332,7 +349,7 @@
       const p = report.priority;
       const symbol = report.severity === 'critical' ? '!' : report.severity === 'urgent' ? '↗' : '·';
       const flags = (report.possibleDuplicateOf ? '<span class="duplicate-flag">POSSIBLE DUPLICATE OF ' + escapeHTML(report.possibleDuplicateOf.ref) + '</span> ' : '') + (report.outOfOrder ? '<span class="duplicate-flag late-flag">ARRIVED LATE</span>' : '');
-      return '<div class="queue-item" data-report-id="' + escapeHTML(report.id) + '"><span class="priority-symbol ' + escapeHTML(report.severity) + '">' + symbol + '</span><div class="queue-info"><strong>' + escapeHTML(reportTitle(report)) + '</strong><p>' + escapeHTML(report.summary) + '</p>' + flags + '<div class="queue-meta">' + svg('pin') + '<span class="queue-location">' + escapeHTML(report.location) + '</span><span>·</span><span>' + escapeHTML(report.peopleAffected) + ' affected</span><span>·</span><span>' + escapeHTML(relativeTime(report.createdAt)) + '</span></div></div><span class="queue-score"><span class="score-pill ' + (p.band === 'P2' ? 'score-urgent' : p.band === 'P3' ? 'score-routine' : '') + '">' + p.band + ' ' + p.score + '</span><span class="sync-small ' + (report.assignee ? 'synced' : '') + '">' + escapeHTML(report.assignee ? report.assignee.toUpperCase() : 'UNASSIGNED') + '</span></span></div>';
+      return '<div class="queue-item" role="button" tabindex="0" aria-label="Open ' + escapeHTML(report.ref) + ': ' + escapeHTML(reportTitle(report)) + '" data-report-id="' + escapeHTML(report.id) + '"><span class="priority-symbol ' + escapeHTML(report.severity) + '">' + symbol + '</span><div class="queue-info"><strong>' + escapeHTML(reportTitle(report)) + '</strong><p>' + escapeHTML(report.summary) + '</p>' + flags + '<div class="queue-meta">' + svg('pin') + '<span class="queue-location">' + escapeHTML(report.location) + '</span><span>·</span><span>' + escapeHTML(report.peopleAffected) + ' affected</span><span>·</span><span>' + escapeHTML(relativeTime(report.createdAt)) + '</span></div></div><span class="queue-score"><span class="score-pill ' + (p.band === 'P2' ? 'score-urgent' : p.band === 'P3' ? 'score-routine' : '') + '">' + p.band + ' ' + p.score + '</span><span class="sync-small ' + (report.assignee ? 'synced' : '') + '">' + escapeHTML(report.assignee ? report.assignee.toUpperCase() : 'UNASSIGNED') + '</span></span></div>';
     }).join('');
   }
 
@@ -356,10 +373,10 @@
     const rows = deskReports().filter(matchesFilters);
     const recent = rows.slice().sort(function (a, b) { return b.receivedAt - a.receivedAt; }).slice(0, 5);
     $('reportRows').innerHTML = recent.length ? recent.map(function (r) {
-      return '<tr data-report-id="' + escapeHTML(r.id) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + escapeHTML(r.location) + '</td><td>' + priorityTag(r) + '</td><td>' + escapeHTML(relativeTime(r.createdAt)) + '</td><td>' + assigneeCell(r) + '</td><td>' + statusTag(r.status) + '</td></tr>';
+      return '<tr data-report-id="' + escapeHTML(r.id) + '" tabindex="0" aria-label="Open ' + escapeHTML(r.ref) + ': ' + escapeHTML(reportTitle(r)) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + escapeHTML(r.location) + '</td><td>' + priorityTag(r) + '</td><td>' + escapeHTML(relativeTime(r.createdAt)) + '</td><td>' + assigneeCell(r) + '</td><td>' + statusTag(r.status) + '</td></tr>';
     }).join('') : '<tr><td colspan="6"><div class="empty-state">No reports match your search.</div></td></tr>';
     $('insightRows').innerHTML = rows.length ? rows.map(function (r) {
-      return '<tr data-report-id="' + escapeHTML(r.id) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + escapeHTML(r.location) + '</td><td>' + priorityTag(r) + '</td><td>' + escapeHTML(relativeTime(r.createdAt)) + '</td><td>' + deliveryTags(r) + '</td><td>' + assigneeCell(r) + '</td><td>' + statusTag(r.status) + '</td></tr>';
+      return '<tr data-report-id="' + escapeHTML(r.id) + '" tabindex="0" aria-label="Open ' + escapeHTML(r.ref) + ': ' + escapeHTML(reportTitle(r)) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + escapeHTML(r.location) + '</td><td>' + priorityTag(r) + '</td><td>' + escapeHTML(relativeTime(r.createdAt)) + '</td><td>' + deliveryTags(r) + '</td><td>' + assigneeCell(r) + '</td><td>' + statusTag(r.status) + '</td></tr>';
     }).join('') : '<tr><td colspan="7"><div class="empty-state">No reports match your search.</div></td></tr>';
   }
 
@@ -372,7 +389,7 @@
       const why = r.attention.map(function (reason) {
         return reason === 'unassigned' ? '<span class="why-tag unassigned">Unassigned</span>' : '<span class="why-tag stale">No update for ' + Math.round((Date.now() - r.updatedAt) / 60000) + ' min</span>';
       }).join(' ');
-      return '<tr data-report-id="' + escapeHTML(r.id) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + priorityTag(r) + '</td><td>' + assigneeCell(r) + '</td><td>' + escapeHTML(relativeTime(r.updatedAt)) + '</td><td>' + why + '</td><td>' + statusTag(r.status) + '</td></tr>';
+      return '<tr data-report-id="' + escapeHTML(r.id) + '" tabindex="0" aria-label="Open ' + escapeHTML(r.ref) + ': ' + escapeHTML(reportTitle(r)) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + priorityTag(r) + '</td><td>' + assigneeCell(r) + '</td><td>' + escapeHTML(relativeTime(r.updatedAt)) + '</td><td>' + why + '</td><td>' + statusTag(r.status) + '</td></tr>';
     }).join('') : '<tr><td colspan="6"><div class="empty-state">' + (desk ? 'Every open report has an owner and a recent update.' : 'Waiting for the response desk…') + '</div></td></tr>';
   }
 
@@ -419,7 +436,7 @@
     $('outboxCount').textContent = pad2(waiting + c.failed);
     $('statQueued').textContent = pad2(waiting);
     $('queueDelta').textContent = c.failed ? c.failed + ' failed' : waiting ? 'On device' : 'All clear';
-    $('syncFoot').textContent = waiting ? 'Safe in local outbox' : c.failed ? 'Needs a manual retry' : 'No reports waiting';
+    $('syncFoot').textContent = !storagePersistent ? 'In memory only · may be lost when this tab closes' : waiting ? 'Safe in local outbox' : c.failed ? 'Needs a manual retry' : 'No reports waiting';
     $('outboxStatus').textContent = c.sending ? 'Sending…' : c.pending ? (linkUp() ? 'Retrying with backoff' : 'Waiting for a link') : c.failed ? 'Some reports failed' : 'Outbox is clear';
     $('outboxSubstatus').textContent = outbox.length ? c.sent + ' of ' + outbox.length + ' captured on this device acknowledged' : 'Nothing captured on this device yet';
     $('outboxProgress').style.width = outbox.length ? Math.round(c.sent / outbox.length * 100) + '%' : '100%';
@@ -608,7 +625,7 @@
     const item = { id: report.id, payload: report, state: 'pending', attempts: 0, nextAttemptAt: 0, lastError: null, sentAt: null, result: null };
     await storePut('outbox', item);
     outbox.unshift(item);
-    showToast(report.ref + (linkUp() ? ' saved on device. Sending…' : ' saved on device. It will send when the link returns.'));
+    showToast(report.ref + (storagePersistent ? (linkUp() ? ' saved on device. Sending…' : ' saved on device. It will send when the link returns.') : ' held in this tab only; browser storage is unavailable.'), storagePersistent ? undefined : 'error');
     form.reset();
     gpsFix = null;
     $('reporterName').value = 'Northbank crew';
@@ -683,6 +700,13 @@
     ['reportRows', 'insightRows', 'attentionRows', 'queueList', 'mapPins'].forEach(function (id) {
       $(id).addEventListener('click', function (e) { const row = e.target.closest('[data-report-id]'); if (row) openReport(row.dataset.reportId); });
     });
+    ['reportRows', 'insightRows', 'attentionRows', 'queueList'].forEach(function (id) {
+      $(id).addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const row = e.target.closest('[data-report-id]');
+        if (row) { e.preventDefault(); openReport(row.dataset.reportId); }
+      });
+    });
     $('modalContent').addEventListener('click', function (e) { const b = e.target.closest('[data-open-report]'); if (b) openReport(b.dataset.openReport); });
     $('globalSearch').addEventListener('input', function (e) { searchTerm = e.target.value; renderQueue(); renderTables(); renderAttention(); });
     $('insightSearch').addEventListener('input', function (e) { searchTerm = e.target.value; renderTables(); });
@@ -716,6 +740,7 @@
 
   async function init() {
     db = await openDatabase();
+    storagePersistent = !!db;
     await loadDevice();
     outbox = (await storeGetAll('outbox')).sort(function (a, b) { return b.payload.createdAt - a.payload.createdAt; });
     // A send interrupted by closing the page is simply retried.

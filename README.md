@@ -4,14 +4,27 @@ Fieldline is an offline-first field reporting and response desk for the Low-Conn
 
 ## Run it
 
-Requires Node.js 18 or newer. There are no dependencies to install.
+The default server is FastAPI and requires Python 3.10 or newer.
 
-```sh
-npm start        # http://localhost:4173
-npm test         # backend tests (node:test)
-```
+    python -m venv .venv
+    .venv/Scripts/python.exe -m pip install -r requirements.txt
+    npm start
 
-The server stores data in `data/reports.json` (gitignored) and seeds a demo flood scenario on first start. The **Reset demo data** button on the Network relay view restores the scenario. Set `FIELDLINE_ALLOW_RESET=0` to disable the reset endpoint.
+Open http://127.0.0.1:4173/; the interactive API reference is at /docs. The launch and test scripts automatically use the repository virtual environment. npm run start:node keeps the original Node server available for comparison.
+
+The server stores data in data/reports.json (gitignored) and seeds a demo flood scenario on first start. The **Reset demo data** button on the Network relay view restores the scenario. Set FIELDLINE_ALLOW_RESET=0 to disable the reset endpoint.
+
+## Languages and Sarvam
+
+Use the **Language** menu in the top bar to translate the visible interface into any language supported by Sarvam Translate. Field report text, team member names and coordinator notes are deliberately excluded from translation requests; they remain in the language in which they were entered.
+
+To enable translations, add your Sarvam subscription key to the ignored `.env` file in the repository root:
+
+    SARVAM_API_KEY=your_key_here
+
+Restart the server with `npm start`. The key is read only by FastAPI and is never sent to the browser. Without a key, the app still runs in English and the language menu explains how to configure translations. The browser caches completed UI phrases locally for repeat use and previously translated phrases remain available offline on that device.
+
+Sarvam Translate is called through `/api/i18n/translate`; the provider's formal `sarvam-translate:v1` model is used for all supported languages. The UI sends only static interface labels and accessibility text to Sarvam, not submitted reports or field-entered content.
 
 ## How it maps to the brief
 
@@ -20,10 +33,10 @@ The server stores data in `data/reports.json` (gitignored) and seeds a demo floo
 | Field form saves locally when offline and syncs when a connection returns | `app.js`: reports go to an IndexedDB outbox first, and a sync engine sends them when the simulated link is up |
 | Queue showing pending, sent and failed | Field report → **Device queue**: Pending / Sending / Sent / Failed, each with its attempt count, last error and retry countdown |
 | Simulated connectivity with delay and packet loss | Network relay → **Connectivity simulator**: link up/down, latency, jitter and packet-loss sliders, plus presets |
-| Backend handles duplicate submissions | `server/store.js` `ingest()`: the client-generated UUID is an idempotency key. An identical resend returns `duplicate` and changes nothing. The same id with different content returns `409` |
+| Backend handles duplicate submissions | `api/store.py` ReportStore.ingest(): the client-generated UUID is an idempotency key. An identical resend returns duplicate and changes nothing. The same id with different content returns 409 |
 | Backend handles out-of-order submissions | Each report carries `deviceSeq`. The server flags late arrivals (`outOfOrder`), lists sequence gaps per device, and ranks by capture time rather than arrival time |
 | Store each report with its timestamp and location | `createdAt` (capture), `receivedAt`, `lat`/`lng`, `locationSource` (GPS fix or landmark) |
-| Priority from urgency, people affected and report age | `shared.js` `priority()`, used by both server and client and shown factor by factor in each report's detail view |
+| Priority from urgency, people affected and report age | api/shared.py and shared.js use the same score and show its factors in each report's detail view |
 | Coordinator dashboard with assignment status | The report detail view sets the assignee, status and a progress note. Edits use optimistic concurrency (`baseVersion`, `409` on conflict) |
 | List of requests that are unassigned or have not been updated | Situation board → **Unassigned or not updated**, with a configurable threshold (15/30/60 min) |
 
@@ -66,4 +79,10 @@ Retries use exponential backoff with jitter (1 s → 30 s cap) for up to 6 attem
 
 The network conditions, the seeded scenario, the response map art and the hourly volume chart (labelled *Illustrative*) are simulated. The LoRa/Meshtastic, SMS/USSD and MQTT transports in the Network relay view are proposed architecture, not working connectors.
 
-A production build would likely move the store from a JSON file to PostgreSQL/PostGIS, and add authentication for coordinators.
+A production build should move the single-process JSON store to PostgreSQL/PostGIS, add coordinator authentication, and put static assets behind a CDN. The JSON store uses a process-local lock and atomic file replacement, but is not safe for multiple Uvicorn workers or multiple server instances.
+
+## FastAPI routing and latency
+
+The browser calls /api on the same origin; FastAPI serves the PWA and its API without an extra proxy hop. API path operations use APIRouter, run file and signature work in a worker thread instead of blocking the event loop, and gzip JSON responses over 1 KB. This improves concurrency and reduces response bytes; it does not guarantee lower single-request latency than the Node baseline. Measure with a production database and realistic traffic before increasing the worker count.
+
+The FastAPI server can run locally without credentials. `SARVAM_API_KEY` is required only to translate the interface; the key stays server-side in `.env`. Other integrations, such as a production database, real map tiles, or an SMS gateway, need their own credentials when you choose to add them.

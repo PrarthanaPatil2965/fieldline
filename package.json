@@ -4,8 +4,11 @@
   "private": true,
   "description": "Offline-first field reporting and response desk",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test"
+    "start": "python run_fastapi.py",
+    "start:node": "node server.js",
+    "test": "node --test && python run_tests.py",
+    "test:node": "node --test",
+    "test:fastapi": "python run_tests.py"
   },
   "engines": {
     "node": ">=18"

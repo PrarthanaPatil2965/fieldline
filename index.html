@@ -10,6 +10,7 @@
   <link rel="icon" href="fieldline.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script src="shared.js" defer></script>
+  <script src="i18n.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -50,10 +51,10 @@
 
       <div class="nav-label">WORKSPACE</div>
       <nav class="primary-nav" aria-label="Main navigation">
-        <button class="nav-item active" data-view="dashboard"><svg><use href="#i-grid"/></svg><span>Situation board</span><span class="nav-count" id="navAttention">00</span></button>
-        <button class="nav-item" data-view="report"><svg><use href="#i-plus"/></svg><span>Field report</span><span class="nav-dot"></span></button>
-        <button class="nav-item" data-view="network"><svg><use href="#i-radio"/></svg><span>Network relay</span></button>
-        <button class="nav-item" data-view="insights"><svg><use href="#i-chart"/></svg><span>Mission insights</span></button>
+        <button class="nav-item active" data-view="dashboard" aria-label="Situation board"><svg><use href="#i-grid"/></svg><span>Situation board</span><span class="nav-count" id="navAttention">00</span></button>
+        <button class="nav-item" data-view="report" aria-label="Field report"><svg><use href="#i-plus"/></svg><span>Field report</span><span class="nav-dot"></span></button>
+        <button class="nav-item" data-view="network" aria-label="Network relay"><svg><use href="#i-radio"/></svg><span>Network relay</span></button>
+        <button class="nav-item" data-view="insights" aria-label="Mission insights"><svg><use href="#i-chart"/></svg><span>Mission insights</span></button>
       </nav>
 
       <div class="sidebar-divider"></div>
@@ -80,6 +81,9 @@
         <div class="breadcrumbs"><span>RIVERBEND RESPONSE</span><b>/</b><strong id="crumbCurrent">SITUATION BOARD</strong><span class="demo-chip">DEMO SCENARIO</span></div>
         <div class="topbar-actions">
           <label class="search-box"><svg><use href="#i-search"/></svg><input id="globalSearch" type="search" placeholder="Search reports" aria-label="Search reports"><kbd>⌘ K</kbd></label>
+          <label class="language-control"><span class="language-caption">Language</span><select id="languageSelect" aria-label="Interface language">
+            <option value="en-IN">English</option><option value="as-IN">অসমীয়া</option><option value="bn-IN">বাংলা</option><option value="brx-IN">बड़ो</option><option value="doi-IN">डोगरी</option><option value="gu-IN">ગુજરાતી</option><option value="hi-IN">हिन्दी</option><option value="kn-IN">ಕನ್ನಡ</option><option value="ks-IN">कॉशुर / کٲشُر</option><option value="kok-IN">कोंकणी</option><option value="mai-IN">मैथिली</option><option value="ml-IN">മലയാളം</option><option value="mni-IN">মেইতেইলোন</option><option value="mr-IN">मराठी</option><option value="ne-IN">नेपाली</option><option value="od-IN">ଓଡ଼ିଆ</option><option value="pa-IN">ਪੰਜਾਬੀ</option><option value="sa-IN">संस्कृतम्</option><option value="sat-IN">ᱥᱟᱱᱛᱟᱲᱤ</option><option value="sd-IN">سنڌي</option><option value="ta-IN">தமிழ்</option><option value="te-IN">తెలుగు</option><option value="ur-IN">اردو</option>
+          </select><span id="languageStatus" class="language-status" role="status" aria-live="polite"></span></label>
           <button class="icon-button notification-button" aria-label="Notifications"><svg><use href="#i-bell"/></svg><i></i></button>
           <button class="network-pill" id="networkToggle"><span class="network-led"></span><span id="networkToggleLabel">Network stable</span><span class="toggle-track"><i></i></span></button>
         </div>
