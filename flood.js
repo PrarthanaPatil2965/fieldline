@@ -198,6 +198,7 @@
       $('floodStripTitle').textContent = sum.worstLevel === 'normal' ? 'All river gauges normal' : LEVEL_LABEL[sum.worstLevel] + ' at ' + sum.worstSensor;
       $('floodStripDetail').textContent = (top ? top.message : 'No active flood alerts.') + (sum.unreliable.length ? ' · Check sensors: ' + sum.unreliable.join(', ') : '');
     }
+    window.dispatchEvent(new CustomEvent('fieldline:flood', { detail: state }));
     $('navFlood').textContent = LEVEL_LABEL[sum.worstLevel].toUpperCase();
     $('navFlood').className = 'nav-count level-' + sum.worstLevel;
   }

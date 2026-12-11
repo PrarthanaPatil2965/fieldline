@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fieldline-shell-v8';
+const CACHE_NAME = 'fieldline-shell-v9';
 const SHELL = ['./', './index.html', './app.html', './mobile.css', './mobile.js', './styles.css', './app.js', './flood.js', './i18n.js', './shared.js', './manifest.json', './fieldline.svg'];
 
 self.addEventListener('install', (event) => {

@@ -413,13 +413,48 @@
     const y = (MAP.maxLat - report.lat) * MAP.latScale + ((h >> 3) % 7) - 3;
     return { x: Math.max(3, Math.min(97, x)), y: Math.max(5, Math.min(92, y)) };
   }
+  let floodState = null;
+  const GAUGE_LABEL = { normal: 'Normal', watch: 'Watch', warning: 'Warning', danger: 'Danger' };
+  function geoXY(lat, lng) { return { x: (lng - MAP.minLng) * MAP.lngScale, y: (MAP.maxLat - lat) * MAP.latScale }; }
   function renderPins() {
-    $('mapPins').innerHTML = deskReports().filter(function (r) { return r.status !== 'resolved'; }).map(function (report) {
+    const box = $('mapCanvas').getBoundingClientRect(), w = box.width || 900, h = box.height || 300;
+    const placed = [];
+    let html = '';
+    if (floodState) {
+      floodState.sensors.forEach(function (sn) {
+        const p = geoXY(sn.lat, sn.lng), lvl = sn.current.level;
+        placed.push({ x: p.x * w / 100, y: p.y * h / 100 });
+        html += '<button type="button" class="map-gauge level-' + escapeHTML(lvl) + (sn.current.health !== 'ok' ? ' unhealthy' : '') + '" data-gauge="' + escapeHTML(sn.id) + '" style="left:' + p.x.toFixed(1) + '%;top:' + p.y.toFixed(1) + '%" aria-label="' + escapeHTML(sn.name + ' gauge: ' + GAUGE_LABEL[lvl]) + '" title="' + escapeHTML(sn.name + ' · ' + GAUGE_LABEL[lvl] + (sn.current.smoothed != null ? ' · ' + Number(sn.current.smoothed).toFixed(2) + ' m' : '') + (sn.current.health !== 'ok' ? ' · sensor ' + sn.current.health : '')) + '"></button>';
+      });
+    }
+    html += deskReports().filter(function (r) { return r.status !== 'resolved'; }).map(function (report) {
       const pos = mapXY(report);
+      // Spread pins that would sit on top of each other (or on a gauge) along a small spiral.
+      const ox = pos.x * w / 100, oy = pos.y * h / 100;
+      let px = ox, py = oy;
+      for (let k = 0; k < 16 && placed.some(function (q) { return Math.hypot(q.x - px, q.y - py) < 24; }); k += 1) {
+        const a = k * 2.4, r = 16 + k * 3;
+        px = ox + r * Math.cos(a); py = oy + r * Math.sin(a);
+      }
+      placed.push({ x: px, y: py });
+      const x = Math.max(2, Math.min(98, px / w * 100)), y = Math.max(8, Math.min(94, py / h * 100));
       const cl = 'pin-' + report.severity + (!report.assignee ? ' pin-queued' : '') + (mapSelected === report.id ? ' selected' : '');
-      return '<button type="button" class="map-pin ' + escapeHTML(cl) + '" data-report-id="' + escapeHTML(report.id) + '" style="left:' + pos.x.toFixed(1) + '%;top:' + pos.y.toFixed(1) + '%" aria-label="' + escapeHTML(reportTitle(report)) + '" title="' + escapeHTML(report.ref + ' · ' + reportTitle(report)) + '"></button>';
+      return '<button type="button" class="map-pin ' + escapeHTML(cl) + '" data-report-id="' + escapeHTML(report.id) + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%" aria-label="' + escapeHTML(reportTitle(report)) + '" title="' + escapeHTML(report.ref + ' · ' + reportTitle(report)) + '"></button>';
     }).join('');
+    $('mapPins').innerHTML = html;
   }
+  function onFloodState(state) {
+    floodState = state;
+    const sum = state.summary, pill = $('mapFloodPill');
+    if (pill) {
+      pill.className = 'map-flood-pill level-' + sum.worstLevel;
+      $('mapFloodText').textContent = sum.worstLevel === 'normal' ? 'RIVER NORMAL' : ('FLOOD ' + GAUGE_LABEL[sum.worstLevel] + ' · ' + sum.worstSensor).toUpperCase();
+    }
+    renderPins();
+  }
+  window.addEventListener('fieldline:flood', function (e) { onFloodState(e.detail); });
+  window.addEventListener('resize', function () { clearTimeout(renderPins.t); renderPins.t = setTimeout(renderPins, 150); });
+
 
   function titleCell(report) { return '<div class="report-title-cell"><i class="report-type-dot ' + escapeHTML(report.category) + '"></i><strong>' + escapeHTML(reportTitle(report)) + '</strong><small class="ref-cell">' + escapeHTML(report.ref) + '</small></div>'; }
   function renderTables() {
@@ -840,7 +875,7 @@
     $('staleMinutes').addEventListener('change', function (e) { staleMinutes = Number(e.target.value); saveStorage('fieldline-stale', String(staleMinutes)); refreshDesk(); });
     document.querySelectorAll('.queue-tab').forEach(function (tab) { tab.addEventListener('click', function () { activeFilter = tab.dataset.filter; document.querySelectorAll('.queue-tab').forEach(function (item) { item.classList.toggle('active', item === tab); }); renderQueue(); }); });
     ['reportRows', 'insightRows', 'attentionRows', 'queueList', 'mapPins'].forEach(function (id) {
-      $(id).addEventListener('click', function (e) { const row = e.target.closest('[data-report-id]'); if (row) openReport(row.dataset.reportId); });
+      $(id).addEventListener('click', function (e) { if (e.target.closest('[data-gauge]')) { switchView('flood'); return; } const row = e.target.closest('[data-report-id]'); if (row) openReport(row.dataset.reportId); });
     });
     ['reportRows', 'insightRows', 'attentionRows', 'queueList'].forEach(function (id) {
       $(id).addEventListener('keydown', function (e) {
@@ -866,7 +901,7 @@
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && $('view-report').classList.contains('active')) $('reportForm').requestSubmit();
     });
     $('fitMap').addEventListener('click', function () { showToast('Map centered on all active response areas.'); });
-    $('mapLayerButton').addEventListener('click', function (e) { const b = e.currentTarget; const flood = b.textContent.indexOf('Flood') >= 0; b.innerHTML = (flood ? 'Report density' : 'Flood impact') + ' <span>⌄</span>'; document.querySelector('.map-label-flood').style.opacity = flood ? '.25' : '1'; });
+    $('mapLayerButton').addEventListener('click', function (e) { const b = e.currentTarget; const flood = b.textContent.indexOf('Flood') >= 0; b.innerHTML = (flood ? 'Report density' : 'Flood impact') + ' <span>⌄</span>'; $('mapCanvas').classList.toggle('layer-density', flood); });
     $('gpsButton').addEventListener('click', function () {
       if (!navigator.geolocation) { showToast('GPS is unavailable here. Using the landmark estimate.', 'error'); return; }
       navigator.geolocation.getCurrentPosition(function (position) {
