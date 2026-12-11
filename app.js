@@ -893,6 +893,8 @@
     renderAuth();
     updateLocationLabel();
     renderAll();
+    // Deep links from the resident app, e.g. ./#report
+    if (/^#(report|dashboard|network|insights|flood)$/.test(location.hash)) switchView(location.hash.slice(1));
     await refreshDesk();
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('./sw.js').catch(function () {});
     // Retry scheduler: wakes due reports and keeps the countdowns honest.

@@ -1,12 +1,17 @@
 {
-  "name": "Fieldline Resilient Response Desk",
+  "name": "Fieldline Flood Alerts",
   "short_name": "Fieldline",
-  "description": "Offline-first field reporting for emergency response teams.",
-  "start_url": "./",
+  "description": "Live flood warnings for Riverbend residents, with the response desk for coordinators.",
+  "start_url": "./app.html",
   "display": "standalone",
-  "background_color": "#f2f5f1",
-  "theme_color": "#13252b",
+  "background_color": "#0b1210",
+  "theme_color": "#0b1210",
   "icons": [
-    { "src": "fieldline.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    {
+      "src": "fieldline.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
   ]
 }

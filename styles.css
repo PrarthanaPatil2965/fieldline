@@ -179,3 +179,4 @@
 .sms-status.sms-failed{color:#c0574b}
 .chart-bar-label{font:9px 'DM Mono',monospace;fill:#6f7d77}
 .chart-key .key-watch{background:#e3b04b}.chart-key .key-warning{background:#e68b52}.chart-key .key-danger{background:#d85c50}
+.app-link{text-decoration:none;height:34px}

@@ -83,6 +83,13 @@ The **Language** menu translates the interface, including alert messages, into I
 6. **Situation board.** The flood banner sits above the field reports. Open a report in *Unassigned or not updated* and assign a team; it leaves the list.
 7. **Field report.** Switch the *Field link* off, submit a report, and see it held as *Pending*. Switch the link on and it syncs.
 8. Refresh the page or restart the server: everything is still there, because it is stored in SQLite.
+9. **Resident app.** Click **📱 Resident app** in the flood view, or open `/app` on a phone, to see the public warning screen:
+   - a live river map with gauges coloured by level
+   - a glass card for the most urgent gauge, with time to danger
+   - a list of gauges sorted by severity
+   - the latest alerts in English, हिंदी or मराठी
+
+   It refreshes every 10 s and can be installed as a PWA. On a laptop it is shown inside a phone frame.
 
 ---
 

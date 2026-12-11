@@ -21,7 +21,7 @@ from .sms import SmsGateway
 from .store import HttpError, ReportStore
 
 ROOT = Path(__file__).resolve().parents[1]
-STATIC_FILES = {"index.html", "app.js", "flood.js", "i18n.js", "shared.js", "styles.css", "sw.js", "manifest.json", "fieldline.svg"}
+STATIC_FILES = {"index.html", "app.js", "flood.js", "i18n.js", "shared.js", "styles.css", "sw.js", "manifest.json", "fieldline.svg", "app.html", "mobile.js", "mobile.css"}
 SMS_POLL_SECONDS = 1.0
 
 
@@ -96,6 +96,10 @@ def create_app(
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
         return static_response("index.html")
+
+    @app.get("/app", include_in_schema=False)
+    async def resident_app() -> FileResponse:
+        return static_response("app.html")
 
     @app.get("/{asset_path:path}", include_in_schema=False)
     async def static_asset(asset_path: str) -> FileResponse:
