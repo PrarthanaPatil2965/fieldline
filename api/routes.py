@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from .translation import LANGUAGES, TranslationError, translate_texts
+from . import speech
 from .store import HttpError, ReportStore
 from .auth import login, require_coordinator
 
@@ -45,6 +46,21 @@ async def translate_interface(payload: TranslationRequest) -> dict[str, Any]:
     except TranslationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return {"translations": translated}
+
+
+@router.get("/speech/status", tags=["speech"])
+async def speech_status() -> dict[str, Any]:
+    return {"configured": speech.configured()}
+
+
+@router.post("/speech/transcribe", tags=["speech"])
+async def transcribe_speech(request: Request, lang: str = Query("unknown", max_length=10)) -> dict[str, Any]:
+    """Body: raw 16 kHz mono WAV bytes (Content-Type: audio/wav). Returns {transcript, languageCode}."""
+    audio = await request.body()
+    try:
+        return await run_in_threadpool(speech.transcribe, audio, lang)
+    except speech.SpeechError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
 @router.get("/health", tags=["system"])

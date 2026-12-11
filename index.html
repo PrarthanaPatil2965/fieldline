@@ -11,10 +11,67 @@
   <link rel="stylesheet" href="styles.css">
   <script src="shared.js" defer></script>
   <script src="i18n.js" defer></script>
+  <script src="voice.js" defer></script>
   <script src="app.js" defer></script>
   <script src="flood.js" defer></script>
 </head>
 <body>
+<section class="intro" id="intro" aria-labelledby="introTitle" hidden>
+  <div class="intro-inner">
+    <header class="intro-top">
+      <span class="intro-brand"><span class="brand-mark"><svg><use href="#i-pulse"/></svg></span> fieldline</span>
+      <span class="intro-tag">IEEE ComSoc · Takeoff to Tech · Challenge 07</span>
+      <button class="intro-skip" data-intro-enter type="button">Skip to dashboard →</button>
+    </header>
+
+    <div class="intro-hero">
+      <div class="intro-hero-copy">
+        <p class="intro-kicker">FLOOD EARLY-WARNING ALERT SYSTEM · SDG 11.5 &amp; 13.1</p>
+        <h1 id="introTitle">Warnings that arrive <em>before</em> the water does, even when the network drops.</h1>
+        <p class="intro-lede">Fieldline turns noisy river-gauge readings into clear watch, warning and danger alerts. It estimates how long until each gauge reaches danger, sends short alerts in English, हिंदी and मराठी, and gives the response team one board for sensor alerts and ground reports.</p>
+        <div class="intro-cta">
+          <button class="intro-btn primary" data-intro-enter type="button">Enter dashboard <span>→</span></button>
+          <a class="intro-btn" href="./app.html" target="_blank" rel="noopener">📱 Resident app</a>
+          <button class="intro-btn ghost" data-intro-enter="report" type="button">🎙 Log a field report</button>
+        </div>
+        <p class="intro-live" id="introLive"><i></i> Connecting to live gauges…</p>
+      </div>
+      <ol class="intro-flow" aria-label="How Fieldline works">
+        <li><b>01 Sense</b><span>5 river gauges send water level and rainfall every 10 minutes.</span></li>
+        <li><b>02 Clean</b><span>Spikes are rejected and readings smoothed. Offline or stuck sensors are flagged, and an upstream gauge is used instead.</span></li>
+        <li><b>03 Decide</b><span>Rate of rise plus time to the danger mark give normal, watch, warning or danger. Every alert states the rule that fired.</span></li>
+        <li><b>04 Warn &amp; respond</b><span>SMS-length alerts in 3 languages with delivery retries, a resident app, offline field reports and a coordinator desk.</span></li>
+      </ol>
+    </div>
+
+    <div class="intro-grid">
+      <article class="intro-card">
+        <p class="intro-kicker">THE PROBLEM</p>
+        <h2>Floods give warning signs, but they rarely reach people in time.</h2>
+        <ul>
+          <li><b>Readings are scattered and noisy.</b> Gauges glitch, freeze or go offline in storms, so people either ignore them or never see them.</li>
+          <li><b>Thresholds alone are late.</b> "Above danger" arrives when the water already has. The useful number is <em>how fast</em> it is rising and <em>when</em> it will cross.</li>
+          <li><b>Alerts don't land.</b> The network drops when it matters most, and a warning in the wrong language or full of jargon gets ignored.</li>
+          <li><b>Response is blind.</b> Coordinators can't see sensor alerts and what is happening on the ground side by side.</li>
+        </ul>
+      </article>
+      <article class="intro-card">
+        <p class="intro-kicker">WHY IT MATTERS</p>
+        <div class="intro-stat"><b>24 h</b><span>of warning before a hazard can cut the damage by about 30% <small>(Global Commission on Adaptation, 2019)</small></span></div>
+        <div class="intro-stat"><b>~½</b><span>of countries reported having no multi-hazard early-warning system in 2022 <small>(WMO / UNDRR)</small></span></div>
+        <div class="intro-stat"><b>SDG 11.5</b><span>Reduce deaths and people affected by disasters, especially among the poor and vulnerable.</span></div>
+      </article>
+      <article class="intro-card">
+        <p class="intro-kicker">WHO USES IT</p>
+        <div class="intro-role"><span>🧭</span><div><b>Coordinators</b><p>Live gauges, replay, an alert log with acknowledgements, SMS broadcast, and a priority queue of field reports.</p></div></div>
+        <div class="intro-role"><span>🏠</span><div><b>Residents</b><p>A phone app with a river map, time until danger for their area, and alerts in their own language.</p></div></div>
+        <div class="intro-role"><span>🎒</span><div><b>Field volunteers</b><p>Report by typing or by voice. Reports are signed, saved offline and synced when the link returns.</p></div></div>
+      </article>
+    </div>
+    <p class="intro-foot">The sensor readings are simulated, and so is the SMS delivery. Alerts, the rules and the data store are real (FastAPI + SQLite).</p>
+  </div>
+</section>
+
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>

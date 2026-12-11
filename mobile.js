@@ -143,6 +143,16 @@
     $('gaugeList').addEventListener('click', function (e) { const r = e.target.closest('.row'); if (r) select(r.dataset.id); });
     $('gaugeList').addEventListener('keydown', function (e) { const r = e.target.closest('.row'); if (r && e.key === 'Enter') select(r.dataset.id); });
     $('search').addEventListener('input', function () { if (state) drawList(); });
+    let toastTimer = null;
+    function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 5000); }
+    if (window.FieldlineVoice) {
+      window.FieldlineVoice.attach($('micBtn'), {
+        lang: function () { return ({ en: 'en-IN', hi: 'hi-IN', mr: 'mr-IN' })[lang] || 'en-IN'; },
+        state: function (st) { $('micBtn').classList.toggle('on', st !== 'idle'); $('search').placeholder = st === 'idle' ? 'Search your area' : st === 'working' ? 'Transcribing…' : 'Listening… say an area or gauge'; },
+        text: function (finalText, interim) { $('search').value = (finalText + ' ' + interim).trim().replace(/[.?!]$/, ''); if (state) drawList(); },
+        error: toast
+      });
+    }
     $('sheetHandle').addEventListener('click', function () { $('sheet').classList.toggle('expanded'); });
     $('gaugeChip').addEventListener('click', function () { $('sheet').classList.add('expanded'); });
     $('bellBtn').addEventListener('click', function () { $('sheet').classList.add('expanded'); $('alertList').scrollIntoView({ behavior: 'smooth', block: 'start' }); });

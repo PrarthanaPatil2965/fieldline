@@ -87,3 +87,11 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 .cta svg{width:18px;height:18px}
 .foot{font-size:10.5px;color:var(--muted);text-align:center;line-height:1.5;margin:14px 8px 0}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.mic-btn{display:grid;place-items:center;width:34px;height:34px;margin-right:-8px;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer}
+.mic-btn.on{background:var(--danger);color:#fff;animation:micPulse 1.4s ease-in-out infinite}
+.mic-btn.on svg{color:#fff}
+@keyframes micPulse{50%{box-shadow:0 0 0 6px rgba(255,107,91,.25)}}
+.toast{position:absolute;left:18px;right:18px;bottom:calc(100% + 10px);padding:11px 14px;border-radius:14px;background:rgba(20,28,25,.95);border:1px solid var(--line);font-size:12.5px;line-height:1.4;color:var(--text);opacity:0;transform:translateY(6px);transition:.2s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+.toast{position:fixed;z-index:50;top:120px;bottom:auto;left:50%;right:auto;width:min(354px,calc(100vw - 36px));transform:translate(-50%,-6px)}
+.toast.show{transform:translate(-50%,0)}

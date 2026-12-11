@@ -818,18 +818,24 @@
     $('coordinates').innerHTML = pos.lat.toFixed(4) + '° · ' + pos.lng.toFixed(4) + '° <b>· ' + (gpsFix ? 'GPS fix ±' + Math.round(gpsFix.accuracy || 0) + ' m' : 'landmark estimate') + '</b>';
   }
   function setUpVoice() {
-    const button = $('voiceButton');
-    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Speech) { button.addEventListener('click', function () { showToast('Speech input is not available in this browser. Type the report instead.', 'error'); }); return; }
-    button.addEventListener('click', function () {
-      const recognition = new Speech(); recognition.lang = 'en-IN'; recognition.interimResults = false; recognition.maxAlternatives = 1;
-      button.classList.add('listening'); button.innerHTML = svg('mic') + '<span>Listening</span>';
-      recognition.onresult = function (e) { const text = e.results[0][0].transcript; const input = $('reportSummary'); input.value = (input.value ? input.value + ' ' : '') + text; input.dispatchEvent(new Event('input')); };
-      recognition.onerror = function () { showToast('Voice capture ended. You can type or try again.', 'error'); };
-      recognition.onend = function () { button.classList.remove('listening'); button.innerHTML = svg('mic') + '<span>Voice</span>'; };
-      try { recognition.start(); } catch (_) { button.classList.remove('listening'); }
+    const button = $('voiceButton'), input = $('reportSummary');
+    let base = '';
+    const label = { idle: 'Voice', listening: 'Listening… tap to stop', recording: 'Recording… tap to stop', working: 'Transcribing…' };
+    window.FieldlineVoice.attach(button, {
+      lang: function () { return localStorage.getItem('fieldline:language') || 'en-IN'; },
+      state: function (st) {
+        if (st === 'listening' || st === 'recording') base = input.value ? input.value.replace(/\s+$/, '') + ' ' : '';
+        button.classList.toggle('listening', st !== 'idle');
+        button.innerHTML = svg('mic') + '<span>' + label[st] + '</span>';
+      },
+      text: function (finalText, interim) {
+        input.value = (base + finalText + (interim ? ' ' + interim : '')).slice(0, Number(input.maxLength) > 0 ? input.maxLength : 280);
+        input.dispatchEvent(new Event('input'));
+      },
+      error: function (msg) { showToast(msg, 'error'); }
     });
   }
+
 
   // ---------- simulator controls ----------
   function setSim(patch, announce) {
@@ -916,6 +922,35 @@
     setUpVoice();
   }
 
+  function setUpIntro() {
+    const intro = $('intro');
+    if (!intro) return;
+    function hide(view) {
+      try { sessionStorage.setItem('fieldline:entered', '1'); } catch (_) { /* private mode */ }
+      intro.classList.add('leaving');
+      setTimeout(function () { intro.hidden = true; intro.classList.remove('leaving'); document.body.style.overflow = ''; }, 320);
+      switchView(view || 'flood');
+    }
+    function show() { intro.hidden = false; document.body.style.overflow = 'hidden'; loadLive(); }
+    async function loadLive() {
+      try {
+        const res = await fetch('./api/flood/state');
+        const st = await res.json(), sum = st.summary;
+        const names = { normal: 'All gauges normal', watch: 'Flood watch', warning: 'Flood warning', danger: 'Danger' };
+        const colors = { normal: '#5e9a7c', watch: '#d9ae3f', warning: '#e68b52', danger: '#d85c50' };
+        $('introLive').style.setProperty('--g', colors[sum.worstLevel]);
+        $('introLive').innerHTML = '<i></i> Live now: <b>' + escapeHTML(names[sum.worstLevel] + (sum.worstLevel === 'normal' ? '' : ' at ' + sum.worstSensor)) + '</b> · ' + st.sensors.length + ' gauges · ' + st.alerts.length + ' alerts logged';
+      } catch (_) { $('introLive').textContent = 'Live gauges are unavailable offline. The dashboard still works.'; }
+    }
+    intro.addEventListener('click', function (e) { const b = e.target.closest('[data-intro-enter]'); if (b) hide(b.dataset.introEnter); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !intro.hidden) hide(); });
+    const brand = document.querySelector('.brand');
+    if (brand) brand.addEventListener('click', function (e) { e.preventDefault(); show(); });
+    let entered = false;
+    try { entered = sessionStorage.getItem('fieldline:entered') === '1'; } catch (_) { /* ignore */ }
+    if (!location.hash && !entered) show();
+  }
+
   async function init() {
     db = await openDatabase();
     storagePersistent = !!db;
@@ -930,6 +965,7 @@
     renderAll();
     // Deep links from the resident app, e.g. ./#report
     if (/^#(report|dashboard|network|insights|flood)$/.test(location.hash)) switchView(location.hash.slice(1));
+    setUpIntro();
     await refreshDesk();
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('./sw.js').catch(function () {});
     // Retry scheduler: wakes due reports and keeps the countdowns honest.

@@ -67,8 +67,17 @@ The **Language** menu translates the interface, including alert messages, into I
 
 ---
 
+
+### Voice input
+The field-report form (🎙 **Voice**) and the resident app's search box both take voice input:
+1. **Browser speech engine** (Chrome, Edge, Safari). Text appears as you speak, in the selected language; tap again to stop. It needs `localhost` or `https`, because browsers block the microphone on plain-IP `http` pages.
+2. **Server fallback through Sarvam speech-to-text** (`POST /api/speech/transcribe`, raw 16 kHz WAV). Used when the browser has no speech engine or can't reach its speech service. The clip is recorded and converted to WAV in the browser; the API key stays on the server. Force this path with `?voice=server`.
+
+Errors are specific: a blocked microphone, no speech heard, or no credits on the speech account.
+
 ## Demo path (about 3 minutes)
 
+0. **Landing page.** The first visit opens an overview: the problem, why it matters, how Fieldline works and who uses it, with a live status line. Click **Enter dashboard**. Clicking the Fieldline logo opens it again.
 1. **Flood warning** (the landing page). Five gauge cards each show a trend chart, smoothed level, rate of rise, time to danger, and *why* the gauge is at its level.
 2. Press **▶ Replay** to watch the morning unfold:
    - WATCH on rising rain
@@ -242,7 +251,7 @@ GET /api/flood/state
 
 ## Testing evidence
 
-`python3 run_tests.py` runs **21 tests, all passing**. The tests are in `api/tests/`:
+`python3 run_tests.py` runs **39 tests, all passing**. The tests are in `api/tests/`:
 
 | Area | Cases |
 |---|---|
@@ -255,6 +264,7 @@ GET /api/flood/state
 | Persistence | a report and its assignment survive closing and reopening the SQLite database; duplicate detection still works after restart; flood readings and alert acknowledgements survive a restart |
 | Field reports | idempotent ingest, id conflict → 409, signature check and key pinning, optimistic locking → 409 |
 | Translation | Sarvam batching keeps phrase order; a missing key gives a clear 503 |
+| Voice input | non-WAV → 400, oversize → 413, missing key → 503; multipart WAV and language sent with the key server-side; no credits → a clear message; unknown language → auto-detect |
 
 The app was also checked end to end in headless Chrome with Playwright:
 - the landing view, replay, and sign-in (wrong password, then a correct one)

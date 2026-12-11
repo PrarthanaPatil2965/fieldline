@@ -11,6 +11,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="fieldline.svg" type="image/svg+xml">
   <link rel="stylesheet" href="mobile.css">
+  <script src="voice.js" defer></script>
   <script src="mobile.js" defer></script>
 </head>
 <body>
@@ -34,7 +35,8 @@
 
       <section class="sheet glass" id="sheet">
         <button class="handle" id="sheetHandle" aria-label="Expand"></button>
-        <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="search" type="search" placeholder="Search your area" aria-label="Search your area"><svg class="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></label>
+        <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="search" type="search" placeholder="Search your area" aria-label="Search your area"><button type="button" class="mic-btn" id="micBtn" aria-label="Search by voice"><svg class="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></button></label>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
         <div class="lang" role="group" aria-label="Alert language">
           <button data-lang="en" class="on">EN</button><button data-lang="hi">हिंदी</button><button data-lang="mr">मराठी</button>
