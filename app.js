@@ -619,23 +619,23 @@
       return;
     }
     const max = Math.max(1, Math.max.apply(null, hours.map(function (h) { return buckets[h].watch + buckets[h].warning + buckets[h].danger; })));
-    const top = 220, bottom = 20, left = 0, width = 700;
+    const baseY = 215, topY = 20, left = 0, width = 700;
     const slot = width / hours.length;
     let out = '<path class="chart-gridline" d="M0 20H700M0 85H700M0 150H700M0 215H700"/>';
     hours.forEach(function (h, index) {
       const b = buckets[h];
       const total = b.watch + b.warning + b.danger;
-      let y = bottom;
+      let y = baseY;
       const x = left + index * slot + slot * 0.2;
       const w = slot * 0.6;
       [['danger', '#d85c50'], ['warning', '#e68b52'], ['watch', '#e3b04b']].forEach(function (pair) {
         const n = b[pair[0]];
         if (!n) return;
-        const bh = n / max * (bottom - top);
+        const bh = n / max * (baseY - topY);
         y -= bh;
         out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + pair[1] + '" opacity=".85"><title>' + h + ':00 · ' + pair[0] + ' ' + n + '</title></rect>';
       });
-      out += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (y - 6).toFixed(1) + '" text-anchor="middle" class="chart-bar-label">' + total + '</text>';
+      out += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + Math.max(12, y - 6).toFixed(1) + '" text-anchor="middle" class="chart-bar-label">' + total + '</text>';
     });
     svg.innerHTML = out;
     $('alertHourYLabels').innerHTML = [max, Math.round(max * 0.66), Math.round(max * 0.33), 0].map(function (v) { return '<span>' + v + '</span>'; }).join('');

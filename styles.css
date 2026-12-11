@@ -67,6 +67,7 @@
 .queue-item[role="button"]:focus-visible,.table-report-row[tabindex]:focus-visible{outline:3px solid #8ebcaa;outline-offset:-3px}
 @media(max-width:780px){.lower-grid>.panel{min-width:0}}
 .language-control{position:relative;display:flex;align-items:center;gap:6px;color:#7b8985;font-size:9px;white-space:nowrap}
+.language-control[hidden]{display:none}
 .language-caption{font:500 8px 'DM Mono',monospace;letter-spacing:.25px}
 .language-control select{height:32px;max-width:118px;border:1px solid #dfe8df;border-radius:8px;background:#fff;color:#40564c;padding:0 7px;font-size:9px}
 .language-status{display:none;position:absolute;z-index:30;top:calc(100% + 5px);right:0;max-width:min(310px,80vw);padding:8px 10px;border:1px solid #dfe8df;border-radius:8px;background:#fff;color:#456456;box-shadow:var(--shadow);font-size:10px;line-height:1.4;white-space:normal}
