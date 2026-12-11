@@ -1,28 +1,69 @@
 # Fieldline
 
-Fieldline is an offline-first incident reporting and response desk prototype for the Low-Connectivity Field Reporting problem.
+Fieldline is an offline-first field reporting and response desk for the Low-Connectivity Field Reporting challenge. Field volunteers capture reports on a phone that may have no signal. Coordinators get one reliable, prioritised picture, even when reports arrive late, more than once, or out of order.
 
-## Open it
+## Run it
 
-Serve this folder over localhost or HTTPS so the service worker can cache the app shell. For example, from this folder run `python3 -m http.server 4173`, then open `http://localhost:4173`. The dashboard itself is dependency-free; there is no build step.
+Requires Node.js 18 or newer. There are no dependencies to install.
 
-## Prototype features
+```sh
+npm start        # http://localhost:4173
+npm test         # backend tests (node:test)
+```
 
-- Field reports save to IndexedDB and remain queued while the demo network is interrupted.
-- Restoring the link replays the outbox and checks each report's ECDSA P-256 signature before the simulated acknowledgment.
-- Reports have UUID idempotency keys, urgency factors, location estimates, status tracking, map pins, and a possible-duplicate review flag.
-- The service worker caches the application shell for repeat visits without connectivity.
-- Speech input uses browser speech recognition where available; it requests microphone access only when the reporter taps Voice.
-- The outage control, sample reports, network links, and acknowledgments are simulated. The prototype does not connect to an API, live SMS/USSD service, or radio hardware.
+The server stores data in `data/reports.json` (gitignored) and seeds a demo flood scenario on first start. The **Reset demo data** button on the Network relay view restores the scenario. Set `FIELDLINE_ALLOW_RESET=0` to disable the reset endpoint.
 
-## Suggested hackathon stack
+## How it maps to the brief
 
-**Field client:** React + TypeScript PWA, Service Worker/Workbox, Dexie over IndexedDB. Keep the outbox local and sync with an idempotent `report_id` when a route is available.
+| Brief | Where |
+|---|---|
+| Field form saves locally when offline and syncs when a connection returns | `app.js`: reports go to an IndexedDB outbox first, and a sync engine sends them when the simulated link is up |
+| Queue showing pending, sent and failed | Field report → **Device queue**: Pending / Sending / Sent / Failed, each with its attempt count, last error and retry countdown |
+| Simulated connectivity with delay and packet loss | Network relay → **Connectivity simulator**: link up/down, latency, jitter and packet-loss sliders, plus presets |
+| Backend handles duplicate submissions | `server/store.js` `ingest()`: the client-generated UUID is an idempotency key. An identical resend returns `duplicate` and changes nothing. The same id with different content returns `409` |
+| Backend handles out-of-order submissions | Each report carries `deviceSeq`. The server flags late arrivals (`outOfOrder`), lists sequence gaps per device, and ranks by capture time rather than arrival time |
+| Store each report with its timestamp and location | `createdAt` (capture), `receivedAt`, `lat`/`lng`, `locationSource` (GPS fix or landmark) |
+| Priority from urgency, people affected and report age | `shared.js` `priority()`, used by both server and client and shown factor by factor in each report's detail view |
+| Coordinator dashboard with assignment status | The report detail view sets the assignee, status and a progress note. Edits use optimistic concurrency (`baseVersion`, `409` on conflict) |
+| List of requests that are unassigned or have not been updated | Situation board → **Unassigned or not updated**, with a configurable threshold (15/30/60 min) |
 
-**Transport adapters:** HTTPS/REST and WebSocket over normal connectivity; an SMS/USSD gateway for feature-phone access; an optional Meshtastic adapter paired through Web Bluetooth or USB Serial; MQTT at an internet-connected gateway for mesh uplink/downlink. The radio and gateway paths need compatible hardware and configuration. Meshtastic documents browser connections over Bluetooth and USB Serial, and its radios form LoRa mesh links. See [Meshtastic Web Client](https://meshtastic.org/docs/software/web-client/) and [Meshtastic Getting Started](https://meshtastic.org/docs/getting-started/).
+## Design notes
 
-**Response core:** Node.js + Fastify API, PostgreSQL/PostGIS for reports and geospatial queries, and Redis Streams for asynchronous dispatch and delivery receipts. Deduplicate by client-generated UUID; use a separate similarity/location check to flag probable duplicate incidents for human review.
+**Delivery semantics.** The simulated link can lose a report at two points:
 
-**Trust and prioritization:** Sign each report envelope at capture, preserve its original timestamp and device ID, and verify the signature at ingestion. Rank by explainable factors such as severity, time waiting, clustered reports, and access risk; leave dispatch decisions with a coordinator.
+- **On the way to the server.** The request is lost and the server never sees the report. The device retries.
+- **On the way back.** The server stores the report but the acknowledgement is lost, so the device retries a report the server already has. The server recognises the id and discards the copy.
 
-The current site implements the field queue, local persistence, browser signature demonstration, and outage simulation. The radio, SMS/USSD, MQTT, and server pieces are shown as the proposed integration architecture, not working connectors.
+Retries use exponential backoff with jitter (1 s → 30 s cap) for up to 6 attempts. After that a report is marked **failed** and can be retried by hand. A `4xx` response is never retried automatically, because sending the same bytes again won't change the server's answer.
+
+**Ordering.** Up to 3 reports are in flight at once, and with jitter they really do arrive out of order. The server keeps the device's capture time, so a report that sat in an outbox for an hour does not show up looking new. A device clock set in the future is clamped to the server's time, and the report is flagged `clockSkew`.
+
+**Priority.** `score = 55 × urgency + 25 × people + 20 × age`, giving a score from 0 to 100. P1 is 60 or more, P2 is 35 or more, and P3 is below 35.
+
+| Factor | How it's scaled |
+|---|---|
+| Urgency | critical 1, urgent 0.6, routine 0.25 |
+| People affected | log scale; 100 or more people earns the full 25 |
+| Age | time since capture; 2 hours or more earns the full 20 |
+
+**Trust.** Each device creates a non-extractable ECDSA P-256 key in IndexedDB and signs every report. The server verifies the signature and pins the first key it sees for a device id (trust on first use). After that it rejects reports from that device that are signed with a different key, unsigned, or altered.
+
+**Duplicate incidents.** Several people may report the same incident, each with a different id. Reports with the same category within 300 m and 45 min of each other are flagged as possible duplicates for a coordinator to review. They are never merged automatically.
+
+**Coordinator link.** The dashboard polls the API directly every 5 s and is assumed to sit on a stable link at headquarters. Only the field device's link is simulated.
+
+## API
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/health` | |
+| `GET` | `/api/reports?staleMinutes=30` | All reports with `priority` and `attention`, plus device sequence gaps and stats |
+| `POST` | `/api/reports` | Idempotent ingest. Returns `201` created, `200` duplicate, `400` invalid, `401` signature problem, or `409` id conflict |
+| `PATCH` | `/api/reports/:id` | `{ baseVersion, status?, assignee?, note?, by? }`. Returns `409` if `baseVersion` is stale |
+| `POST` | `/api/demo/reset` | Restore the seed scenario |
+
+## What is still simulated
+
+The network conditions, the seeded scenario, the response map art and the hourly volume chart (labelled *Illustrative*) are simulated. The LoRa/Meshtastic, SMS/USSD and MQTT transports in the Network relay view are proposed architecture, not working connectors.
+
+A production build would likely move the store from a JSON file to PostgreSQL/PostGIS, and add authentication for coordinators.

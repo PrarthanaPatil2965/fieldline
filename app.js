@@ -1,433 +1,738 @@
 (function () {
   'use strict';
 
+  const S = window.FieldlineShared;
+  const API = './api';
+
   const categoryNames = { medical: 'Medical support', water: 'Safe water', rescue: 'Rescue / evacuation', shelter: 'Shelter / supplies', infrastructure: 'Road / infrastructure', other: 'Other urgent need' };
   const severityNames = { critical: 'Critical', urgent: 'Urgent', routine: 'Routine' };
   const statusNames = { open: 'Needs review', acknowledged: 'Acknowledged', assigned: 'In progress', resolved: 'Resolved' };
   const locationMap = {
-    'Northbank Clinic': { x: 25, y: 45, lat: 19.0761, lng: 72.8774 },
-    'East Canal Shelter': { x: 70, y: 37, lat: 19.0793, lng: 72.8841 },
-    'Old Market Bridge': { x: 45, y: 66, lat: 19.0718, lng: 72.8791 },
-    'Riverbend School': { x: 60, y: 52, lat: 19.0748, lng: 72.8825 },
-    'South Ridge Ward': { x: 78, y: 72, lat: 19.0687, lng: 72.8867 }
+    'Northbank Clinic': { lat: 19.0761, lng: 72.8774 },
+    'East Canal Shelter': { lat: 19.0793, lng: 72.8841 },
+    'Old Market Bridge': { lat: 19.0718, lng: 72.8791 },
+    'Riverbend School': { lat: 19.0748, lng: 72.8825 },
+    'South Ridge Ward': { lat: 19.0687, lng: 72.8867 }
   };
-  const seedReports = [
-    { ref: 'RF-2841', category: 'medical', summary: 'Insulin needed for a resident at the clinic', location: 'Northbank Clinic', severity: 'critical', status: 'acknowledged', minutesAgo: 8, reporter: 'Northbank crew', syncStatus: 'synced' },
-    { ref: 'RF-2840', category: 'water', summary: 'Drinking water point showing contamination', location: 'East Canal Shelter', severity: 'critical', status: 'open', minutesAgo: 11, reporter: 'East shelter team', syncStatus: 'synced' },
-    { ref: 'RF-2839', category: 'rescue', summary: 'Two residents waiting on a second floor', location: 'Old Market Bridge', severity: 'critical', status: 'open', minutesAgo: 16, reporter: 'Field volunteer 04', syncStatus: 'queued' },
-    { ref: 'RF-2838', category: 'shelter', summary: 'Roof leak in the south classroom block', location: 'Riverbend School', severity: 'urgent', status: 'open', minutesAgo: 23, reporter: 'School response team', syncStatus: 'queued' },
-    { ref: 'RF-2837', category: 'infrastructure', summary: 'Bridge access blocked by debris', location: 'Old Market Bridge', severity: 'urgent', status: 'assigned', minutesAgo: 31, reporter: 'Northbank crew', syncStatus: 'synced' },
-    { ref: 'RF-2836', category: 'shelter', summary: 'Infant formula and dry blankets required', location: 'East Canal Shelter', severity: 'urgent', status: 'open', minutesAgo: 38, reporter: 'East shelter team', syncStatus: 'queued' },
-    { ref: 'RF-2834', category: 'water', summary: 'Unusual taste reported at the shelter tap', location: 'East Canal Shelter', severity: 'urgent', status: 'open', minutesAgo: 14, reporter: 'East shelter team', syncStatus: 'synced', possibleDuplicateOf: 'seed-RF-2840' },
-    { ref: 'RF-2835', category: 'medical', summary: 'First-aid supplies delivered to ward', location: 'South Ridge Ward', severity: 'routine', status: 'resolved', minutesAgo: 55, reporter: 'Rapid medical unit', syncStatus: 'synced' }
-  ];
-  let reports = [];
+  // Linear projection of the illustrative Riverbend map (percent of the canvas).
+  const MAP = { minLng: 72.87301, lngScale: 5699, maxLat: 19.08843, latScale: 3649 };
+  const SIM_PRESETS = {
+    good: { online: true, latency: 150, jitter: 100, loss: 0 },
+    weak: { online: true, latency: 600, jitter: 1500, loss: 15 },
+    storm: { online: true, latency: 1500, jitter: 3000, loss: 40 },
+    down: { online: false }
+  };
+  const SYNC_CONCURRENCY = 3; // parallel sends + jitter = genuinely out-of-order arrivals
+  const MAX_ATTEMPTS = 6;
+  const COORDINATOR = 'A. Nair';
+
+  // ---------- state ----------
+  let desk = null; // last GET /api/reports response from the response desk
+  let deskReachable = null;
+  let outbox = []; // reports captured on this device, with their delivery state
+  let device = { id: null, seq: 0, keys: null };
+  let gpsFix = null;
   let activeFilter = 'actionable';
   let categoryFilter = 'all';
   let searchTerm = '';
-  let demoOffline = readStorage('fieldline-outage') !== null ? readStorage('fieldline-outage') === 'true' : true;
-  let db = null;
-  let memoryStore = [];
-  let activityEvents = [];
-  let traceEvents = [];
-  let deviceKeysPromise = null;
-  let toastTimer = null;
   let mapSelected = '';
+  let staleMinutes = Number(readStorage('fieldline-stale')) || S.STALE_MINUTES_DEFAULT;
+  let sim = Object.assign({ online: true, latency: 300, jitter: 200, loss: 0 }, parseJson(readStorage('fieldline-sim')));
+  const simStats = { attempts: 0, delivered: 0, lostReq: 0, lostAck: 0 };
+  let trace = [];
+  let syncing = false;
+  let syncAgain = false;
+  let db = null;
+  const memory = { outbox: new Map(), meta: new Map() };
 
+  // ---------- small helpers ----------
   function readStorage(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function saveStorage(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
+  function parseJson(text) { try { return text ? JSON.parse(text) : null; } catch (_) { return null; } }
+  function $(id) { return document.getElementById(id); }
   function svg(name) { return '<svg aria-hidden="true"><use href="#i-' + name + '"></use></svg>'; }
-  function escapeHTML(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (char) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]; }); }
-  function uniqueId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'fl-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
-  function reportRef(report) { return report.ref || ('RF-' + String(report.createdAt || Date.now()).slice(-4)); }
-  function isConnected() { return navigator.onLine !== false && !demoOffline; }
-  function minuteStamp(minutes) { return Date.now() - minutes * 60 * 1000; }
+  function escapeHTML(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function sleep(ms) { return new Promise(function (resolve) { window.setTimeout(resolve, ms); }); }
+  function uniqueId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    (window.crypto || { getRandomValues: function (b) { for (let i = 0; i < b.length; i += 1) b[i] = Math.floor(Math.random() * 256); return b; } }).getRandomValues(bytes);
+    return 'fl-' + Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  }
   function categoryLabel(key) { return categoryNames[key] || categoryNames.other; }
   function severityLabel(key) { return severityNames[key] || 'Routine'; }
-  function areaFor(report) { return report.location || 'Riverbend'; }
-  function relativeTime(timestamp) {
-    const mins = Math.max(0, Math.floor((Date.now() - Number(timestamp || Date.now())) / 60000));
+  function relativeTime(ts) {
+    const mins = Math.max(0, Math.floor((Date.now() - Number(ts || Date.now())) / 60000));
     if (mins < 1) return 'Just now';
     if (mins < 60) return mins + 'm ago';
     const hours = Math.floor(mins / 60);
     if (hours < 24) return hours + 'h ago';
     return Math.floor(hours / 24) + 'd ago';
   }
-  function priorityScore(report) {
-    const base = report.severity === 'critical' ? 100 : report.severity === 'urgent' ? 68 : 34;
-    const ageMinutes = Math.min(180, Math.max(0, (Date.now() - Number(report.createdAt || Date.now())) / 60000));
-    const sameArea = reports.filter(function (other) { return other.id !== report.id && other.location === report.location && other.category === report.category && other.status !== 'resolved'; }).length;
-    return Math.min(99, Math.round(base * 0.5 + ageMinutes / 180 * 25 + Math.min(3, sameArea) * 5 + (report.accessRisk ? 10 : 0)));
-  }
-  function priorityText(score) { return score >= 72 ? 'P1' : score >= 48 ? 'P2' : 'P3'; }
-  function bytesToBase64(bytes) {
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-    return btoa(binary);
-  }
-  function base64ToBytes(text) {
-    const binary = atob(text);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-  }
-  function canonicalPayload(report) {
-    return JSON.stringify({ id: report.id, ref: report.ref, category: report.category, summary: report.summary, location: report.location, severity: report.severity, createdAt: report.createdAt, reporter: report.reporter, lat: report.lat, lng: report.lng });
-  }
-  async function deviceKeys() {
-    if (!window.crypto || !crypto.subtle) return null;
-    if (!deviceKeysPromise) deviceKeysPromise = crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-    return deviceKeysPromise;
-  }
-  async function signReport(report) {
-    try {
-      const keys = await deviceKeys();
-      if (!keys) return report;
-      const encoded = new TextEncoder().encode(canonicalPayload(report));
-      const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, encoded);
-      report.publicKey = await crypto.subtle.exportKey('jwk', keys.publicKey);
-      report.signature = bytesToBase64(new Uint8Array(signature));
-      report.signatureType = 'ECDSA P-256';
-    } catch (_) { report.signatureType = 'Device key unavailable'; }
-    return report;
-  }
-  async function verifyReport(report) {
-    if (!report.signature || !report.publicKey || !window.crypto || !crypto.subtle) return true;
-    try {
-      const pub = await crypto.subtle.importKey('jwk', report.publicKey, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-      return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, base64ToBytes(report.signature), new TextEncoder().encode(canonicalPayload(report)));
-    } catch (_) { return false; }
-  }
+  function clockTime(ts) { return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+  function reportTitle(report) { return String(report.summary || categoryLabel(report.category)).replace(/[.!?].*$/, '').slice(0, 42); }
+  function bytesToBase64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 1) s += String.fromCharCode(bytes[i]); return btoa(s); }
+  function linkUp() { return sim.online; }
+  function deskReports() { return desk ? desk.reports : []; }
+  function findDeskReport(id) { return deskReports().find(function (r) { return r.id === id; }); }
+
+  // ---------- device storage (IndexedDB with in-memory fallback) ----------
   function openDatabase() {
     return new Promise(function (resolve) {
       if (!window.indexedDB) { resolve(null); return; }
-      const request = indexedDB.open('fieldline-local-v1', 1);
-      request.onupgradeneeded = function () {
-        const database = request.result;
-        if (!database.objectStoreNames.contains('reports')) database.createObjectStore('reports', { keyPath: 'id' });
+      const req = indexedDB.open('fieldline-device-v2', 1);
+      req.onupgradeneeded = function () {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('outbox')) d.createObjectStore('outbox', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'key' });
       };
-      request.onsuccess = function () { resolve(request.result); };
-      request.onerror = function () { resolve(null); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { resolve(null); };
     });
   }
-  function storeAll() {
-    if (!db) return Promise.resolve(memoryStore.slice());
+  function idb(store, mode, fn) {
     return new Promise(function (resolve) {
-      const request = db.transaction('reports', 'readonly').objectStore('reports').getAll();
-      request.onsuccess = function () { resolve(request.result || []); };
-      request.onerror = function () { resolve(memoryStore.slice()); };
+      try {
+        const req = fn(db.transaction(store, mode).objectStore(store));
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(undefined); };
+      } catch (_) { resolve(undefined); }
     });
   }
-  function storePut(report) {
-    if (!db) { const index = memoryStore.findIndex(function (item) { return item.id === report.id; }); if (index < 0) memoryStore.push(report); else memoryStore[index] = report; return Promise.resolve(); }
-    return new Promise(function (resolve) {
-      const request = db.transaction('reports', 'readwrite').objectStore('reports').put(report);
-      request.onsuccess = function () { resolve(); };
-      request.onerror = function () { const index = memoryStore.findIndex(function (item) { return item.id === report.id; }); if (index < 0) memoryStore.push(report); else memoryStore[index] = report; resolve(); };
-    });
+  function storeGetAll(store) { return db ? idb(store, 'readonly', function (s) { return s.getAll(); }).then(function (r) { return r || []; }) : Promise.resolve(Array.from(memory[store].values())); }
+  function storeGet(store, key) { return db ? idb(store, 'readonly', function (s) { return s.get(key); }) : Promise.resolve(memory[store].get(key)); }
+  function storePut(store, value) {
+    const isKey = function (v) { return typeof CryptoKey !== 'undefined' && v instanceof CryptoKey; };
+    const copy = JSON.parse(JSON.stringify(value, function (k, v) { return isKey(v) ? undefined : v; }));
+    if (store === 'meta' && value.privateKey) copy.privateKey = value.privateKey; // CryptoKey survives structured clone
+    if (!db) { memory[store].set(value.key || value.id, copy); return Promise.resolve(); }
+    return idb(store, 'readwrite', function (s) { return s.put(copy); });
   }
-  function storeBulk(items) {
-    return Promise.all(items.map(function (item) { return storePut(item); }));
+  function storeClear(store) { if (!db) { memory[store].clear(); return Promise.resolve(); } return idb(store, 'readwrite', function (s) { return s.clear(); }); }
+
+  // ---------- device identity + signing ----------
+  async function loadDevice() {
+    let meta = await storeGet('meta', 'device');
+    if (!meta) {
+      const rnd = new Uint8Array(2); (window.crypto || { getRandomValues: function (b) { b[0] = Date.now() & 255; b[1] = Math.random() * 255; return b; } }).getRandomValues(rnd);
+      meta = { key: 'device', id: 'RVB-' + Array.from(rnd, function (b) { return b.toString(16).padStart(2, '0'); }).join('').toUpperCase(), seq: 0 };
+      await storePut('meta', meta);
+    }
+    device.id = meta.id;
+    device.seq = meta.seq;
+    let keys = await storeGet('meta', 'keys');
+    if (!keys && window.crypto && crypto.subtle) {
+      try {
+        // Private key is non-extractable: it can sign on this device but never leave it.
+        const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+        keys = { key: 'keys', privateKey: pair.privateKey, publicJwk: await crypto.subtle.exportKey('jwk', pair.publicKey) };
+        await storePut('meta', keys);
+      } catch (_) { keys = null; }
+    }
+    device.keys = keys || null;
   }
-  async function seedIfEmpty() {
-    const existing = await storeAll();
-    if (existing.length) { reports = existing; return; }
-    const items = seedReports.map(function (item, index) {
-      const pos = locationMap[item.location] || locationMap['Northbank Clinic'];
-      return Object.assign({}, item, { id: 'seed-' + item.ref, createdAt: minuteStamp(item.minutesAgo), lat: pos.lat, lng: pos.lng, x: pos.x + (index % 2 ? 5 : -3), y: pos.y + (index % 2 ? -4 : 3), demo: true });
-    });
-    await storeBulk(items);
-    reports = items;
-    activityEvents = [
-      { type: 'relay', text: 'East shelter team <strong>queued 2 field reports</strong>', time: '12 min ago' },
-      { type: 'team', text: 'Rapid medical unit <strong>assigned to Northbank Clinic</strong>', time: '18 min ago' },
-      { type: 'incoming', text: 'Flood watch <strong>raised near East Canal</strong>', time: '24 min ago' }
-    ];
-    traceEvents = [
-      { title: 'RF-2840 · Water point contamination', detail: 'Internet uplink · 2.4 KB · 11m ago', state: 'delivered' },
-      { title: 'RF-2839 · Rescue request held locally', detail: 'Device outbox · Awaiting route · 16m ago', state: 'waiting' },
-      { title: 'RF-2838 · Shelter roof breach', detail: 'Mesh relay · 1 hop · 23m ago', state: 'delivered' }
-    ];
+  async function nextSeq() {
+    device.seq += 1;
+    await storePut('meta', { key: 'device', id: device.id, seq: device.seq });
+    return device.seq;
   }
-  function currentReports() { return reports.slice().sort(function (a, b) { return priorityScore(b) - priorityScore(a) || Number(a.createdAt) - Number(b.createdAt); }); }
-  function filteredReports() {
+  async function signReport(report) {
+    if (!device.keys || !crypto.subtle) return report;
+    try {
+      const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, device.keys.privateKey, new TextEncoder().encode(S.canonicalPayload(report)));
+      report.signature = bytesToBase64(new Uint8Array(sig));
+      report.publicKey = device.keys.publicJwk;
+    } catch (_) { /* send unsigned; the server records it as unsigned */ }
+    return report;
+  }
+
+  // ---------- simulated field link ----------
+  function NetError(kind, message) { this.kind = kind; this.message = message; }
+  function leg() { return Number(sim.latency) + Math.random() * Number(sim.jitter); }
+  function lossRoll() { return Math.random() * 100 < Number(sim.loss); }
+
+  /**
+   * Send one report over the simulated link. Two independent loss points:
+   * the request can vanish (server never sees it), or the acknowledgement can
+   * vanish (server stored it, device does not know, so it will resend).
+   */
+  async function simSend(payload) {
+    simStats.attempts += 1;
+    if (!linkUp()) throw new NetError('offline', 'No link');
+    await sleep(leg());
+    if (!linkUp()) throw new NetError('offline', 'Link dropped while sending');
+    if (lossRoll()) { simStats.lostReq += 1; throw new NetError('lost_request', 'Request lost in transit'); }
+    let res;
+    let body = {};
+    try {
+      res = await fetch(API + '/reports', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), cache: 'no-store' });
+      body = await res.json().catch(function () { return {}; });
+    } catch (_) {
+      throw new NetError('unreachable', 'Response desk unreachable');
+    }
+    await sleep(leg());
+    if (lossRoll()) { simStats.lostAck += 1; throw new NetError('lost_ack', 'Acknowledgement lost (server may have it)'); }
+    return { status: res.status, body: body };
+  }
+
+  function addTrace(entry) {
+    trace.unshift(Object.assign({ at: Date.now() }, entry));
+    trace = trace.slice(0, 30);
+  }
+
+  // ---------- outbox sync engine ----------
+  async function deliver(item) {
+    const started = Date.now();
+    item.state = 'sending';
+    item.attempts += 1;
+    renderOutbox();
+    try {
+      const out = await simSend(item.payload);
+      if (out.status === 200 || out.status === 201) {
+        item.state = 'sent';
+        item.sentAt = Date.now();
+        item.result = out.body.result;
+        item.lastError = null;
+        simStats.delivered += 1;
+        const late = out.body.report && out.body.report.outOfOrder;
+        addTrace({ title: item.payload.ref + ' · ' + reportTitle(item.payload), detail: (out.body.result === 'duplicate' ? 'Server already had it — duplicate discarded' : 'Stored by response desk') + ' · attempt ' + item.attempts + ' · ' + (Date.now() - started) + ' ms' + (late ? ' · arrived out of order' : ''), state: 'delivered' });
+      } else if ([400, 401, 409, 413].indexOf(out.status) >= 0) {
+        // The server understood and refused it. Retrying the same bytes will not help.
+        item.state = 'failed';
+        item.lastError = (out.body && out.body.message) || 'Rejected by server (' + out.status + ')';
+        addTrace({ title: item.payload.ref + ' · rejected', detail: item.lastError, state: 'failed' });
+      } else {
+        throw new NetError('server', 'Server error ' + out.status);
+      }
+    } catch (err) {
+      const message = err instanceof NetError ? err.message : String((err && err.message) || err);
+      item.lastError = message;
+      if (item.attempts >= MAX_ATTEMPTS) {
+        item.state = 'failed';
+        addTrace({ title: item.payload.ref + ' · gave up after ' + item.attempts + ' attempts', detail: message, state: 'failed' });
+      } else {
+        item.state = 'pending';
+        const backoff = Math.min(30000, 1000 * Math.pow(2, item.attempts - 1));
+        item.nextAttemptAt = Date.now() + backoff * (0.5 + Math.random());
+        addTrace({ title: item.payload.ref + ' · attempt ' + item.attempts + ' failed', detail: message + ' · retry in ' + Math.ceil((item.nextAttemptAt - Date.now()) / 1000) + 's', state: 'waiting' });
+      }
+    }
+    await storePut('outbox', item);
+    renderOutbox();
+  }
+
+  /** Single-flight: concurrent callers set a flag instead of starting a second pass. */
+  async function syncOutbox(force) {
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    try {
+      let forceDue = Boolean(force);
+      do {
+        syncAgain = false;
+        if (!linkUp()) break;
+        const now = Date.now();
+        const due = outbox.filter(function (i) { return i.state === 'pending' && (forceDue || i.nextAttemptAt <= now); })
+          .sort(function (a, b) { return a.payload.deviceSeq - b.payload.deviceSeq; });
+        forceDue = false;
+        if (!due.length) break;
+        let cursor = 0;
+        const worker = async function () { while (cursor < due.length) { const item = due[cursor]; cursor += 1; await deliver(item); } };
+        const workers = [];
+        for (let i = 0; i < Math.min(SYNC_CONCURRENCY, due.length); i += 1) workers.push(worker());
+        await Promise.all(workers);
+        await refreshDesk();
+      } while (syncAgain);
+    } finally {
+      syncing = false;
+      renderAll();
+    }
+  }
+
+  function retryFailed() {
+    const failed = outbox.filter(function (i) { return i.state === 'failed'; });
+    if (!failed.length) { showToast('No failed reports to retry.'); return; }
+    failed.forEach(function (i) { i.state = 'pending'; i.attempts = 0; i.nextAttemptAt = 0; storePut('outbox', i); });
+    renderOutbox();
+    if (!linkUp()) { showToast(failed.length + ' report(s) moved back to pending. They will send when the link is up.'); return; }
+    syncOutbox(true);
+  }
+
+  // ---------- response desk (coordinator side, assumed on a stable HQ link) ----------
+  async function refreshDesk() {
+    try {
+      const res = await fetch(API + '/reports?staleMinutes=' + staleMinutes, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      desk = await res.json();
+      deskReachable = true;
+      $('lastUpdated').textContent = clockTime(Date.now());
+    } catch (_) {
+      deskReachable = false;
+    }
+    renderAll();
+  }
+
+  async function saveCoordinatorUpdate(report, changes) {
+    let res;
+    let body = {};
+    try {
+      res = await fetch(API + '/reports/' + encodeURIComponent(report.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.assign({ baseVersion: report.version, by: COORDINATOR }, changes))
+      });
+      body = await res.json().catch(function () { return {}; });
+    } catch (_) {
+      showToast('Response desk unreachable. Update not saved.', 'error');
+      return;
+    }
+    if (res.status === 409 && body.report) {
+      await refreshDesk();
+      openReport(report.id);
+      showToast('Someone else updated ' + report.ref + ' first. Review their change and try again.', 'error');
+      return;
+    }
+    if (!res.ok) { showToast(body.message || 'Update failed (' + res.status + ').', 'error'); return; }
+    await refreshDesk();
+    if (body.result === 'unchanged') { showToast('Nothing to change.'); return; }
+    openReport(report.id);
+    showToast(report.ref + ' updated.');
+  }
+
+  // ---------- rendering ----------
+  function statusTag(status) { return '<span class="status-tag ' + escapeHTML(status) + '">' + escapeHTML(statusNames[status] || 'Needs review') + '</span>'; }
+  function priorityTag(report) {
+    const p = report.priority || { band: 'P3', score: 0 };
+    return '<span class="priority-tag ' + escapeHTML(report.severity) + '" title="' + escapeHTML(p.factors ? p.factors.map(function (f) { return f.label + ' ' + f.points; }).join(' · ') : '') + '">' + p.band + ' · ' + p.score + '</span>';
+  }
+  function assigneeCell(report) { return report.assignee ? escapeHTML(report.assignee) : '<span class="muted-cell">Unassigned</span>'; }
+  function deliveryTags(report) {
+    let out = '';
+    if (report.outOfOrder) out += '<span class="sync-tag queued" title="Captured before a report from the same device that arrived earlier">LATE</span> ';
+    if (report.receiveCount > 1) out += '<span class="sync-tag synced" title="Identical copies the server discarded">×' + report.receiveCount + ' DELIVERED</span> ';
+    if (report.clockSkew) out += '<span class="sync-tag queued">CLOCK SKEW</span> ';
+    return out || '<span class="sync-tag synced">ONCE</span>';
+  }
+  function matchesFilters(report) {
     const term = searchTerm.trim().toLowerCase();
-    return currentReports().filter(function (report) {
-      if (categoryFilter !== 'all' && report.category !== categoryFilter) return false;
-      if (term && [report.summary, report.location, report.ref, report.reporter, categoryLabel(report.category)].join(' ').toLowerCase().indexOf(term) === -1) return false;
-      return true;
-    });
+    if (categoryFilter !== 'all' && report.category !== categoryFilter) return false;
+    if (term && [report.summary, report.location, report.ref, report.reporter, report.assignee, categoryLabel(report.category)].join(' ').toLowerCase().indexOf(term) === -1) return false;
+    return true;
   }
-  function statusTag(status) { const label = statusNames[status] || 'Needs review'; return '<span class="status-tag ' + escapeHTML(status) + '">' + escapeHTML(label) + '</span>'; }
-  function priorityTag(report) { return '<span class="priority-tag ' + escapeHTML(report.severity) + '">' + escapeHTML(severityLabel(report.severity)) + '</span>'; }
-  function syncTag(report) { const queued = report.syncStatus === 'queued'; return '<span class="sync-tag ' + (queued ? 'queued' : 'synced') + '">' + (queued ? 'Queued' : 'Synced') + '</span>'; }
-  function reportTitle(report) { return String(report.summary || categoryLabel(report.category)).replace(/[.!?].*$/, '').slice(0, 42); }
+
   function renderQueue() {
-    const list = document.getElementById('queueList');
-    const rows = currentReports().filter(function (report) { return activeFilter === 'all' || report.status !== 'resolved'; }).slice(0, 8);
-    document.getElementById('actionCount').textContent = String(reports.filter(function (r) { return r.status !== 'resolved'; }).length).padStart(2, '0');
-    document.getElementById('queueCount').textContent = String(reports.filter(function (r) { return r.status !== 'resolved'; }).length).padStart(2, '0');
+    const list = $('queueList');
+    const open = deskReports().filter(function (r) { return r.status !== 'resolved'; });
+    $('actionCount').textContent = pad2(open.length);
+    $('queueCount').textContent = pad2(open.length);
+    if (!desk) { list.innerHTML = '<div class="empty-state">' + (deskReachable === false ? 'Response desk unreachable.' : 'Loading…') + '</div>'; return; }
+    const rows = deskReports().filter(function (r) { return (activeFilter === 'all' || r.status !== 'resolved') && matchesFilters(r); }).slice(0, 8);
     if (!rows.length) { list.innerHTML = '<div class="empty-state">No matching reports. Try another filter.</div>'; return; }
     list.innerHTML = rows.map(function (report) {
-      const score = priorityScore(report);
+      const p = report.priority;
       const symbol = report.severity === 'critical' ? '!' : report.severity === 'urgent' ? '↗' : '·';
-      return '<div class="queue-item" data-report-id="' + escapeHTML(report.id) + '"><span class="priority-symbol ' + escapeHTML(report.severity) + '">' + symbol + '</span><div class="queue-info"><strong>' + escapeHTML(reportTitle(report)) + '</strong><p>' + escapeHTML(report.summary) + '</p>' + (report.possibleDuplicateOf ? '<span class="duplicate-flag">POSSIBLE DUPLICATE</span>' : '') + '<div class="queue-meta">' + svg('pin') + '<span class="queue-location">' + escapeHTML(areaFor(report)) + '</span><span>·</span><span>' + escapeHTML(relativeTime(report.createdAt)) + '</span></div></div><span class="queue-score"><span class="score-pill ' + (report.severity === 'urgent' ? 'score-urgent' : report.severity === 'routine' ? 'score-routine' : '') + '">' + priorityText(score) + ' ' + score + '</span><span class="sync-small ' + (report.syncStatus === 'synced' ? 'synced' : '') + '">' + (report.syncStatus === 'synced' ? 'SYNCED' : 'QUEUED') + '</span></span></div>';
+      const flags = (report.possibleDuplicateOf ? '<span class="duplicate-flag">POSSIBLE DUPLICATE OF ' + escapeHTML(report.possibleDuplicateOf.ref) + '</span> ' : '') + (report.outOfOrder ? '<span class="duplicate-flag late-flag">ARRIVED LATE</span>' : '');
+      return '<div class="queue-item" data-report-id="' + escapeHTML(report.id) + '"><span class="priority-symbol ' + escapeHTML(report.severity) + '">' + symbol + '</span><div class="queue-info"><strong>' + escapeHTML(reportTitle(report)) + '</strong><p>' + escapeHTML(report.summary) + '</p>' + flags + '<div class="queue-meta">' + svg('pin') + '<span class="queue-location">' + escapeHTML(report.location) + '</span><span>·</span><span>' + escapeHTML(report.peopleAffected) + ' affected</span><span>·</span><span>' + escapeHTML(relativeTime(report.createdAt)) + '</span></div></div><span class="queue-score"><span class="score-pill ' + (p.band === 'P2' ? 'score-urgent' : p.band === 'P3' ? 'score-routine' : '') + '">' + p.band + ' ' + p.score + '</span><span class="sync-small ' + (report.assignee ? 'synced' : '') + '">' + escapeHTML(report.assignee ? report.assignee.toUpperCase() : 'UNASSIGNED') + '</span></span></div>';
     }).join('');
+  }
+
+  function hash(text) { let h = 0; for (let i = 0; i < text.length; i += 1) h = (h * 31 + text.charCodeAt(i)) >>> 0; return h; }
+  function mapXY(report) {
+    const h = hash(report.id);
+    const x = (report.lng - MAP.minLng) * MAP.lngScale + (h % 7) - 3;
+    const y = (MAP.maxLat - report.lat) * MAP.latScale + ((h >> 3) % 7) - 3;
+    return { x: Math.max(3, Math.min(97, x)), y: Math.max(5, Math.min(92, y)) };
   }
   function renderPins() {
-    const pins = document.getElementById('mapPins');
-    pins.innerHTML = currentReports().map(function (report) {
-      const cl = 'pin-' + report.severity + (report.syncStatus === 'queued' ? ' pin-queued' : '') + (mapSelected === report.id ? ' selected' : '');
-      return '<button type="button" class="map-pin ' + cl + '" data-report-id="' + escapeHTML(report.id) + '" style="left:' + (report.x || 50) + '%;top:' + (report.y || 50) + '%" aria-label="' + escapeHTML(reportTitle(report)) + '" title="' + escapeHTML(reportTitle(report)) + '"></button>';
+    $('mapPins').innerHTML = deskReports().filter(function (r) { return r.status !== 'resolved'; }).map(function (report) {
+      const pos = mapXY(report);
+      const cl = 'pin-' + report.severity + (!report.assignee ? ' pin-queued' : '') + (mapSelected === report.id ? ' selected' : '');
+      return '<button type="button" class="map-pin ' + escapeHTML(cl) + '" data-report-id="' + escapeHTML(report.id) + '" style="left:' + pos.x.toFixed(1) + '%;top:' + pos.y.toFixed(1) + '%" aria-label="' + escapeHTML(reportTitle(report)) + '" title="' + escapeHTML(report.ref + ' · ' + reportTitle(report)) + '"></button>';
     }).join('');
   }
-  function tableRows(rows, includeSync) {
-    if (!rows.length) return '<tr><td colspan="6"><div class="empty-state">No reports match your search.</div></td></tr>';
-    return rows.map(function (report) {
-      const cat = escapeHTML(report.category);
-      return '<tr data-report-id="' + escapeHTML(report.id) + '" class="table-report-row"><td><div class="report-title-cell"><i class="report-type-dot ' + cat + '"></i><strong>' + escapeHTML(reportTitle(report)) + '</strong></div></td><td>' + escapeHTML(areaFor(report)) + '</td><td>' + priorityTag(report) + '</td><td>' + escapeHTML(relativeTime(report.createdAt)) + '</td>' + (includeSync ? '<td>' + syncTag(report) + '</td>' : '') + '<td>' + statusTag(report.status) + '</td></tr>';
-    }).join('');
-  }
+
+  function titleCell(report) { return '<div class="report-title-cell"><i class="report-type-dot ' + escapeHTML(report.category) + '"></i><strong>' + escapeHTML(reportTitle(report)) + '</strong><small class="ref-cell">' + escapeHTML(report.ref) + '</small></div>'; }
   function renderTables() {
-    const rows = filteredReports();
-    document.getElementById('reportRows').innerHTML = tableRows(rows.slice(0, 5), false);
-    document.getElementById('insightRows').innerHTML = tableRows(rows, true);
-    document.getElementById('insightReceived').textContent = String(121 + reports.length);
+    const rows = deskReports().filter(matchesFilters);
+    const recent = rows.slice().sort(function (a, b) { return b.receivedAt - a.receivedAt; }).slice(0, 5);
+    $('reportRows').innerHTML = recent.length ? recent.map(function (r) {
+      return '<tr data-report-id="' + escapeHTML(r.id) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + escapeHTML(r.location) + '</td><td>' + priorityTag(r) + '</td><td>' + escapeHTML(relativeTime(r.createdAt)) + '</td><td>' + assigneeCell(r) + '</td><td>' + statusTag(r.status) + '</td></tr>';
+    }).join('') : '<tr><td colspan="6"><div class="empty-state">No reports match your search.</div></td></tr>';
+    $('insightRows').innerHTML = rows.length ? rows.map(function (r) {
+      return '<tr data-report-id="' + escapeHTML(r.id) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + escapeHTML(r.location) + '</td><td>' + priorityTag(r) + '</td><td>' + escapeHTML(relativeTime(r.createdAt)) + '</td><td>' + deliveryTags(r) + '</td><td>' + assigneeCell(r) + '</td><td>' + statusTag(r.status) + '</td></tr>';
+    }).join('') : '<tr><td colspan="7"><div class="empty-state">No reports match your search.</div></td></tr>';
   }
+
+  function renderAttention() {
+    const rows = deskReports().filter(function (r) { return r.attention && r.attention.length && matchesFilters(r); });
+    const total = deskReports().filter(function (r) { return r.attention && r.attention.length; }).length;
+    $('attentionCount').textContent = pad2(total);
+    $('navAttention').textContent = pad2(total);
+    $('attentionRows').innerHTML = rows.length ? rows.map(function (r) {
+      const why = r.attention.map(function (reason) {
+        return reason === 'unassigned' ? '<span class="why-tag unassigned">Unassigned</span>' : '<span class="why-tag stale">No update for ' + Math.round((Date.now() - r.updatedAt) / 60000) + ' min</span>';
+      }).join(' ');
+      return '<tr data-report-id="' + escapeHTML(r.id) + '" class="table-report-row"><td>' + titleCell(r) + '</td><td>' + priorityTag(r) + '</td><td>' + assigneeCell(r) + '</td><td>' + escapeHTML(relativeTime(r.updatedAt)) + '</td><td>' + why + '</td><td>' + statusTag(r.status) + '</td></tr>';
+    }).join('') : '<tr><td colspan="6"><div class="empty-state">' + (desk ? 'Every open report has an owner and a recent update.' : 'Waiting for the response desk…') + '</div></td></tr>';
+  }
+
   function renderActivity() {
-    const defaults = activityEvents.length ? activityEvents : [
-      { type: 'incoming', text: 'Field report <strong>arrived from Northbank Clinic</strong>', time: '8 min ago' },
-      { type: 'relay', text: 'Mesh node 02 <strong>forwarded an update</strong>', time: '12 min ago' },
-      { type: 'team', text: 'Rapid medical unit <strong>confirmed dispatch</strong>', time: '18 min ago' }
-    ];
-    document.getElementById('activityList').innerHTML = defaults.slice(0, 4).map(function (event) {
-      return '<div class="activity-item"><span class="activity-icon ' + escapeHTML(event.type) + '">' + svg(event.type === 'relay' ? 'radio' : event.type === 'team' ? 'pin' : 'pulse') + '</span><div class="activity-text">' + event.text + '<small>' + escapeHTML(event.time) + '</small></div></div>';
-    }).join('');
-  }
-  function renderTrace() {
-    const queued = currentReports().filter(function (r) { return r.syncStatus === 'queued'; });
-    const events = traceEvents.slice();
-    queued.slice(0, 2).forEach(function (r) {
-      if (!events.some(function (ev) { return ev.title.indexOf(reportRef(r)) === 0; })) events.unshift({ title: reportRef(r) + ' · ' + reportTitle(r), detail: 'Device outbox · Awaiting route · ' + relativeTime(r.createdAt), state: 'waiting' });
+    const events = [];
+    deskReports().forEach(function (r) {
+      (r.history || []).forEach(function (h) {
+        if (h.type === 'received') events.push({ at: h.at, type: 'incoming', text: '<strong>' + escapeHTML(r.ref) + ' received</strong> · ' + escapeHTML(categoryLabel(r.category)) + ' at ' + escapeHTML(r.location) });
+        else {
+          const parts = [];
+          if (h.changes && h.changes.assignee) parts.push(h.changes.assignee[1] ? 'assigned to <strong>' + escapeHTML(h.changes.assignee[1]) + '</strong>' : '<strong>unassigned</strong>');
+          if (h.changes && h.changes.status) parts.push('marked <strong>' + escapeHTML(statusNames[h.changes.status[1]]) + '</strong>');
+          if (h.note) parts.push('note: “' + escapeHTML(h.note) + '”');
+          events.push({ at: h.at, type: 'team', text: escapeHTML(r.ref) + ' ' + parts.join(', ') + ' <small class="by">by ' + escapeHTML(h.by || 'Coordinator') + '</small>' });
+        }
+      });
     });
-    document.getElementById('traceList').innerHTML = events.slice(0, 4).map(function (event) {
-      const waiting = event.state === 'waiting';
-      return '<div class="trace-row"><span class="trace-glyph ' + (waiting ? 'waiting' : '') + '">' + svg(waiting ? 'clock' : 'check') + '</span><div class="trace-copy"><strong>' + escapeHTML(event.title) + '</strong><small>' + escapeHTML(event.detail) + '</small></div><span class="trace-result ' + (waiting ? 'waiting' : '') + '">' + (waiting ? 'QUEUED' : 'DELIVERED') + '</span></div>';
-    }).join('');
+    events.sort(function (a, b) { return b.at - a.at; });
+    $('activityList').innerHTML = events.length ? events.slice(0, 5).map(function (e) {
+      return '<div class="activity-item"><span class="activity-icon ' + e.type + '">' + svg(e.type === 'team' ? 'pin' : 'pulse') + '</span><div class="activity-text">' + e.text + '<small>' + escapeHTML(relativeTime(e.at)) + '</small></div></div>';
+    }).join('') : '<div class="empty-state">No activity yet.</div>';
   }
+
+  function renderTrace() {
+    $('traceList').innerHTML = trace.length ? trace.slice(0, 6).map(function (e) {
+      const cls = e.state === 'delivered' ? '' : e.state;
+      const label = e.state === 'delivered' ? 'DELIVERED' : e.state === 'failed' ? 'FAILED' : 'RETRYING';
+      return '<div class="trace-row"><span class="trace-glyph ' + cls + '">' + svg(e.state === 'delivered' ? 'check' : e.state === 'failed' ? 'close' : 'clock') + '</span><div class="trace-copy"><strong>' + escapeHTML(e.title) + '</strong><small>' + escapeHTML(clockTime(e.at) + ' · ' + e.detail) + '</small></div><span class="trace-result ' + cls + '">' + label + '</span></div>';
+    }).join('') : '<div class="empty-state">No delivery attempts yet. Submit a field report to see each attempt here.</div>';
+  }
+
+  function outboxCounts() {
+    const c = { pending: 0, sending: 0, sent: 0, failed: 0 };
+    outbox.forEach(function (i) { c[i.state] = (c[i.state] || 0) + 1; });
+    return c;
+  }
+  function renderOutbox() {
+    const c = outboxCounts();
+    const waiting = c.pending + c.sending;
+    $('tallyPending').textContent = c.pending;
+    $('tallySending').textContent = c.sending;
+    $('tallySent').textContent = c.sent;
+    $('tallyFailed').textContent = c.failed;
+    $('outboxCount').textContent = pad2(waiting + c.failed);
+    $('statQueued').textContent = pad2(waiting);
+    $('queueDelta').textContent = c.failed ? c.failed + ' failed' : waiting ? 'On device' : 'All clear';
+    $('syncFoot').textContent = waiting ? 'Safe in local outbox' : c.failed ? 'Needs a manual retry' : 'No reports waiting';
+    $('outboxStatus').textContent = c.sending ? 'Sending…' : c.pending ? (linkUp() ? 'Retrying with backoff' : 'Waiting for a link') : c.failed ? 'Some reports failed' : 'Outbox is clear';
+    $('outboxSubstatus').textContent = outbox.length ? c.sent + ' of ' + outbox.length + ' captured on this device acknowledged' : 'Nothing captured on this device yet';
+    $('outboxProgress').style.width = outbox.length ? Math.round(c.sent / outbox.length * 100) + '%' : '100%';
+    const now = Date.now();
+    $('outboxList').innerHTML = outbox.length ? outbox.slice(0, 8).map(function (i) {
+      let detail;
+      if (i.state === 'sent') detail = i.result === 'duplicate' ? 'Acknowledged · server already had it' : 'Acknowledged ' + relativeTime(i.sentAt).toLowerCase();
+      else if (i.state === 'sending') detail = 'Attempt ' + i.attempts + ' in flight…';
+      else if (i.state === 'failed') detail = (i.lastError || 'Failed') + ' · ' + i.attempts + ' attempt' + (i.attempts === 1 ? '' : 's');
+      else if (!linkUp()) detail = 'Held on device until the link returns';
+      else if (i.attempts) detail = (i.lastError || 'Retrying') + ' · retry in ' + Math.max(0, Math.ceil((i.nextAttemptAt - now) / 1000)) + 's';
+      else detail = 'Queued';
+      return '<div class="outbox-row"><span class="outbox-state ' + i.state + '">' + i.state.toUpperCase() + '</span><div><strong>' + escapeHTML(i.payload.ref + ' · ' + reportTitle(i.payload)) + '</strong><small>' + escapeHTML(detail) + '</small></div></div>';
+    }).join('') : '<div class="empty-state">Reports you save appear here with their delivery state.</div>';
+    const disabled = !linkUp() || c.pending === 0;
+    $('syncNow').disabled = disabled;
+    $('syncNow').classList.toggle('button-disabled', disabled);
+    $('retryFailed').disabled = c.failed === 0;
+    $('retryFailed').classList.toggle('button-disabled', c.failed === 0);
+  }
+
+  function simSummary() { return sim.online ? sim.latency + ' ms ±' + sim.jitter + ' · ' + sim.loss + '% loss' : 'Link down'; }
   function updateNetworkUI() {
-    const connected = isConnected();
-    const pill = document.getElementById('networkToggle');
-    const queued = reports.filter(function (r) { return r.syncStatus === 'queued'; }).length;
-    pill.classList.toggle('offline', !connected);
-    document.getElementById('networkToggleLabel').textContent = connected ? 'Network stable' : 'Outage simulated';
-    document.getElementById('statQueued').textContent = String(queued).padStart(2, '0');
-    document.getElementById('queueDelta').textContent = queued ? 'On device' : 'All clear';
-    document.getElementById('syncFoot').textContent = queued ? 'Safe in local outbox' : 'No reports waiting';
-    document.getElementById('statReach').innerHTML = (connected ? '82' : '26') + '<span class="value-unit">%</span>';
-    document.getElementById('reachBar').style.width = (connected ? '82%' : '26%');
-    document.getElementById('reachDelta').textContent = connected ? 'Mesh standing by' : 'Backhaul interrupted';
-    document.getElementById('internetState').className = 'transport-state ' + (connected ? 'state-healthy' : 'state-down');
-    document.getElementById('internetState').innerHTML = '<i></i> ' + (connected ? 'HEALTHY' : 'INTERRUPTED');
-    document.getElementById('internetMeter').style.width = connected ? '82%' : '9%';
-    document.getElementById('loraState').className = 'transport-state ' + (connected ? 'state-ready' : 'state-healthy');
-    document.getElementById('loraState').innerHTML = '<i></i> ' + (connected ? 'STANDBY' : 'FALLBACK');
-    document.getElementById('networkHeadline').textContent = connected ? 'Three paths. One reliable picture.' : 'Backhaul down. Field reports stay safe.';
-    document.getElementById('networkDescription').textContent = connected ? 'Field reports move over the strongest available route. If the uplink drops, nearby nodes hold and forward them until a gateway returns.' : 'The cellular uplink is interrupted in this demo. Reports remain in the local outbox while mesh and gateway paths wait to carry them.';
-    document.getElementById('modePill').classList.toggle('mode-offline', !connected);
-    document.getElementById('modePill').innerHTML = '<i></i> ' + (connected ? 'NORMAL OPERATION' : 'DEGRADED LINK');
-    document.getElementById('networkScenario').innerHTML = svg(connected ? 'radio' : 'cloud') + (connected ? ' Run outage simulation' : ' Restore primary link');
-    document.getElementById('outboxCount').textContent = String(queued).padStart(2, '0');
-    document.getElementById('outboxStatus').textContent = queued ? (connected ? 'Route available' : 'Ready to relay') : 'Outbox is clear';
-    document.getElementById('outboxSubstatus').textContent = queued ? queued + ' report' + (queued === 1 ? '' : 's') + (connected ? ' ready to send' : ' waiting for a path') : 'All captured reports acknowledged';
-    document.getElementById('outboxProgress').style.width = queued ? Math.max(14, 100 - queued * 19) + '%' : '100%';
-    document.getElementById('offlineBanner').classList.toggle('banner-degraded', !connected);
-    document.querySelector('#offlineBanner strong').textContent = connected ? 'Offline-first capture is on' : 'No internet route right now';
-    document.querySelector('#offlineBanner small').textContent = connected ? 'Your report is stored locally before it is sent.' : 'New reports stay on this device and can relay when a path opens.';
-    document.getElementById('syncNow').disabled = !connected || queued === 0;
-    document.getElementById('syncNow').classList.toggle('button-disabled', !connected || queued === 0);
+    const up = linkUp();
+    $('networkToggle').classList.toggle('offline', !up);
+    $('networkToggleLabel').textContent = up ? 'Field link up' : 'Field link down';
+    $('linkSummary').textContent = simSummary();
+    $('linkFoot').textContent = simSummary();
+    $('networkMeta').innerHTML = 'Simulated link <b>' + escapeHTML(simSummary()) + '</b>';
+    const rate = simStats.attempts ? Math.round(simStats.delivered / simStats.attempts * 100) : null;
+    $('statReach').innerHTML = rate == null ? '—' : rate + '<span class="value-unit">%</span>';
+    $('reachBar').style.width = (rate || 0) + '%';
+    $('reachDelta').textContent = simStats.attempts ? simStats.delivered + ' of ' + simStats.attempts + ' attempts' : 'No attempts yet';
+    $('internetState').className = 'transport-state ' + (up ? 'state-healthy' : 'state-down');
+    $('internetState').innerHTML = '<i></i> ' + (up ? (sim.loss >= 25 ? 'DEGRADED' : 'UP') : 'DOWN');
+    $('internetMeter').style.width = up ? Math.max(5, 100 - sim.loss) + '%' : '5%';
+    $('networkHeadline').textContent = up ? 'Lossy links, one reliable picture.' : 'Link down. Field reports stay safe.';
+    $('networkDescription').textContent = up ? 'Reports retry with exponential backoff. Every report carries a unique id, so the server can accept retries and lost acknowledgements without double counting.' : 'The simulated field link is down. Reports stay in the device outbox and send automatically when it comes back.';
+    $('modePill').classList.toggle('mode-offline', !up || sim.loss >= 25);
+    $('modePill').innerHTML = '<i></i> ' + (!up ? 'LINK DOWN' : sim.loss >= 25 ? 'DEGRADED LINK' : 'NORMAL OPERATION');
+    $('networkScenario').innerHTML = svg(up ? 'radio' : 'cloud') + (up ? ' Take link down' : ' Restore link');
+    $('offlineBanner').classList.toggle('banner-degraded', !up);
+    document.querySelector('#offlineBanner strong').textContent = up ? 'Offline-first capture is on' : 'No link right now';
+    document.querySelector('#offlineBanner small').textContent = up ? 'Your report is stored on this device before it is sent.' : 'New reports stay on this device and send when a link returns.';
+    $('serverBanner').hidden = deskReachable !== false;
+
+    // Simulator panel
+    $('simOnline').checked = sim.online;
+    $('simLatency').value = sim.latency; $('simLatencyOut').textContent = sim.latency + ' ms';
+    $('simJitter').value = sim.jitter; $('simJitterOut').textContent = '+0–' + sim.jitter + ' ms';
+    $('simLoss').value = sim.loss; $('simLossOut').textContent = sim.loss + '%';
+    $('simAttempts').textContent = simStats.attempts;
+    $('simDelivered').textContent = simStats.delivered;
+    $('simLostReq').textContent = simStats.lostReq;
+    $('simLostAck').textContent = simStats.lostAck;
+    $('simDupes').textContent = desk ? desk.stats.duplicatesSuppressed : '—';
+    $('simLate').textContent = desk ? desk.stats.outOfOrder : '—';
+    const dev = desk && desk.devices.find(function (d) { return d.deviceId === device.id; });
+    $('simDevice').textContent = 'This device: ' + (device.id || '—') + ' · ' + (device.keys ? 'signing key ready' : 'no signing key (insecure context)') +
+      (dev ? ' · server has ' + dev.received + ' of #1–#' + dev.maxSeq + (dev.missingCount ? ', still missing #' + dev.missingSeqs.join(', #') : '') : '');
   }
+
   function updateStats() {
-    const urgent = reports.filter(function (r) { return r.severity === 'critical' || r.severity === 'urgent'; }).length;
-    document.getElementById('statCritical').textContent = String(urgent).padStart(2, '0');
-    document.getElementById('duplicateStat').textContent = String(reports.filter(function (r) { return r.possibleDuplicateOf; }).length).padStart(2, '0');
+    const reports = deskReports();
+    const open = reports.filter(function (r) { return r.status !== 'resolved'; });
+    const attention = reports.filter(function (r) { return r.attention && r.attention.length; });
+    const unassigned = open.filter(function (r) { return !r.assignee; }).length;
+    $('statAttention').textContent = pad2(attention.length);
+    $('attentionDelta').innerHTML = unassigned + ' <small>unassigned</small>';
+    $('attentionFoot').textContent = 'Unassigned or no update in ' + staleMinutes + ' min';
+    $('statAssigned').textContent = pad2(open.filter(function (r) { return r.assignee; }).length);
+    $('assignedDelta').innerHTML = reports.filter(function (r) { return r.status === 'resolved'; }).length + ' <small>resolved</small>';
+    if (desk) {
+      $('insightReceived').textContent = desk.stats.reports;
+      $('insightOpen').textContent = desk.stats.open + ' still open';
+      $('medianTriage').innerHTML = desk.stats.medianTriageMinutes == null ? '—' : pad2(desk.stats.medianTriageMinutes) + '<span>m</span>';
+      $('dupSuppressed').textContent = desk.stats.duplicatesSuppressed;
+      $('lateStat').textContent = desk.stats.outOfOrder + ' arrived out of order';
+      $('duplicateStat').textContent = pad2(desk.stats.possibleDuplicates);
+    }
   }
+
   function renderAll() {
-    renderQueue(); renderPins(); renderTables(); renderActivity(); renderTrace(); updateNetworkUI(); updateStats();
+    renderQueue(); renderPins(); renderTables(); renderAttention(); renderActivity(); renderTrace(); renderOutbox(); updateNetworkUI(); updateStats();
   }
+
   function showToast(message, kind) {
-    const region = document.getElementById('toastRegion');
     const node = document.createElement('div');
     node.className = 'toast' + (kind === 'error' ? ' error' : '');
     node.innerHTML = svg(kind === 'error' ? 'close' : 'check') + '<span>' + escapeHTML(message) + '</span>';
-    region.appendChild(node);
-    window.setTimeout(function () { node.style.opacity = '0'; node.style.transform = 'translateY(6px)'; window.setTimeout(function () { node.remove(); }, 220); }, 3400);
+    $('toastRegion').appendChild(node);
+    window.setTimeout(function () { node.style.opacity = '0'; node.style.transform = 'translateY(6px)'; window.setTimeout(function () { node.remove(); }, 220); }, 3600);
   }
+
   function switchView(name) {
     const valid = ['dashboard', 'report', 'network', 'insights'].indexOf(name) >= 0 ? name : 'dashboard';
     document.querySelectorAll('.view').forEach(function (view) { view.classList.toggle('active', view.id === 'view-' + valid); });
     document.querySelectorAll('.nav-item[data-view]').forEach(function (item) { item.classList.toggle('active', item.dataset.view === valid); });
-    const view = document.getElementById('view-' + valid);
-    document.getElementById('crumbCurrent').textContent = view ? view.dataset.title : 'SITUATION BOARD';
-    document.getElementById('sidebar').classList.remove('open');
+    const view = $('view-' + valid);
+    $('crumbCurrent').textContent = view ? view.dataset.title : 'SITUATION BOARD';
+    $('sidebar').classList.remove('open');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+
   function openReport(id) {
-    const report = reports.find(function (item) { return item.id === id; });
+    const report = findDeskReport(id);
     if (!report) return;
     mapSelected = report.id; renderPins();
-    document.getElementById('modalContent').innerHTML = '<div class="modal-title">' + escapeHTML(reportTitle(report)) + '</div><p class="modal-description">' + escapeHTML(report.summary) + '</p><div class="modal-detail-grid"><div class="modal-detail"><small>REPORT ID</small><strong>' + escapeHTML(reportRef(report)) + '</strong></div><div class="modal-detail"><small>NEED / PRIORITY</small><strong>' + escapeHTML(categoryLabel(report.category)) + ' · ' + escapeHTML(severityLabel(report.severity)) + '</strong></div><div class="modal-detail"><small>LOCATION</small><strong>' + escapeHTML(areaFor(report)) + '</strong></div><div class="modal-detail"><small>RECEIVED / SYNC</small><strong>' + escapeHTML(relativeTime(report.createdAt)) + ' · ' + (report.syncStatus === 'queued' ? 'Queued on device' : 'Synced') + '</strong></div></div><div class="modal-action-row"><small>DEVICE SIGNATURE: ' + escapeHTML(report.signatureType || 'Seeded demo record') + '</small><select class="modal-status-select" id="modalStatus"><option value="open">Needs review</option><option value="acknowledged">Acknowledged</option><option value="assigned">In progress</option><option value="resolved">Resolved</option></select></div>';
+    const p = report.priority;
+    const factors = p.factors.map(function (f) {
+      return '<div class="factor-row"><span>' + escapeHTML(f.label) + ' <small>' + escapeHTML(f.detail) + '</small></span><i><b style="width:' + Math.round(f.points / f.weight * 100) + '%"></b></i><strong>' + f.points + ' / ' + f.weight + '</strong></div>';
+    }).join('');
+    const delayMin = Math.round((report.receivedAt - report.createdAt) / 60000);
+    const history = (report.history || []).slice(-5).reverse().map(function (h) {
+      if (h.type === 'received') return '<li>' + escapeHTML(clockTime(h.at)) + ' · received by the response desk</li>';
+      const parts = [];
+      if (h.changes && h.changes.assignee) parts.push('assignee → ' + (h.changes.assignee[1] || 'none'));
+      if (h.changes && h.changes.status) parts.push('status → ' + statusNames[h.changes.status[1]]);
+      if (h.note) parts.push('“' + h.note + '”');
+      return '<li>' + escapeHTML(clockTime(h.at) + ' · ' + (h.by || 'Coordinator') + ': ' + parts.join(', ')) + '</li>';
+    }).join('');
+    const teamOptions = ['<option value="">Unassigned</option>'].concat(S.TEAMS.concat(report.assignee && S.TEAMS.indexOf(report.assignee) < 0 ? [report.assignee] : []).map(function (t) { return '<option value="' + escapeHTML(t) + '">' + escapeHTML(t) + '</option>'; })).join('');
+    $('modalContent').innerHTML =
+      '<div class="modal-title">' + escapeHTML(reportTitle(report)) + ' ' + priorityTag(report) + '</div>' +
+      '<p class="modal-description">' + escapeHTML(report.summary) + '</p>' +
+      '<div class="modal-detail-grid">' +
+        '<div class="modal-detail"><small>REPORT ID</small><strong>' + escapeHTML(report.ref) + '</strong></div>' +
+        '<div class="modal-detail"><small>NEED / URGENCY</small><strong>' + escapeHTML(categoryLabel(report.category)) + ' · ' + escapeHTML(severityLabel(report.severity)) + '</strong></div>' +
+        '<div class="modal-detail"><small>PEOPLE AFFECTED</small><strong>' + escapeHTML(report.peopleAffected) + '</strong></div>' +
+        '<div class="modal-detail"><small>LOCATION</small><strong>' + escapeHTML(report.location) + ' · ' + Number(report.lat).toFixed(4) + ', ' + Number(report.lng).toFixed(4) + ' (' + escapeHTML(report.locationSource === 'gps' ? 'GPS' : 'landmark') + ')</strong></div>' +
+        '<div class="modal-detail"><small>CAPTURED → RECEIVED</small><strong>' + escapeHTML(clockTime(report.createdAt) + ' → ' + clockTime(report.receivedAt)) + (delayMin > 0 ? ' (' + delayMin + ' min in transit)' : '') + '</strong></div>' +
+        '<div class="modal-detail"><small>DELIVERY</small><strong>' + deliveryTags(report) + ' ' + escapeHTML(report.signatureStatus === 'verified' ? 'Signature verified' : report.signatureStatus === 'seed' ? 'Seeded record' : 'Unsigned') + '</strong></div>' +
+      '</div>' +
+      '<div class="factor-list"><small class="factor-head">WHY THIS PRIORITY</small>' + factors + '</div>' +
+      '<div class="modal-edit">' +
+        '<label>Assigned to<select class="modal-status-select" id="modalAssignee">' + teamOptions + '</select></label>' +
+        '<label>Status<select class="modal-status-select" id="modalStatus"><option value="open">Needs review</option><option value="acknowledged">Acknowledged</option><option value="assigned">In progress</option><option value="resolved">Resolved</option></select></label>' +
+        '<label class="modal-note">Progress note<input id="modalNote" maxlength="280" placeholder="e.g. Crew on site, ETA 10 min"></label>' +
+        '<button type="button" class="button button-primary" id="modalSave">Save update</button>' +
+      '</div>' +
+      '<div class="modal-action-row"><small>LAST UPDATE ' + escapeHTML(relativeTime(report.updatedAt).toUpperCase()) + ' · VERSION ' + report.version + '</small><small>' + (report.attention.length ? 'ON THE NEEDS-ATTENTION LIST' : '') + '</small></div>' +
+      (history ? '<ul class="history-list">' + history + '</ul>' : '');
     if (report.possibleDuplicateOf) {
-      const duplicate = document.createElement('div'); duplicate.className = 'duplicate-notice'; duplicate.innerHTML = '<strong>Possible duplicate</strong><span>Another water report from this nearby location is awaiting review.</span>'; document.getElementById('modalContent').appendChild(duplicate);
+      const d = report.possibleDuplicateOf;
+      const n = document.createElement('div');
+      n.className = 'duplicate-notice';
+      n.innerHTML = '<strong>Possible duplicate of ' + escapeHTML(d.ref) + '</strong><span>Same need (' + escapeHTML(categoryLabel(report.category)) + '), ' + d.meters + ' m apart, captured ' + d.minutes + ' min apart. <button type="button" class="link-button" data-open-report="' + escapeHTML(d.id) + '">Open ' + escapeHTML(d.ref) + '</button></span>';
+      $('modalContent').appendChild(n);
     }
-    document.getElementById('modalStatus').value = report.status;
-    document.getElementById('reportModal').hidden = false;
-    document.getElementById('modalStatus').onchange = async function (event) {
-      report.status = event.target.value;
-      await storePut(report); renderAll(); showToast('Report status updated to ' + statusNames[report.status] + '.');
+    $('modalStatus').value = report.status;
+    $('modalAssignee').value = report.assignee || '';
+    $('reportModal').hidden = false;
+    $('modalSave').onclick = function () {
+      const changes = { status: $('modalStatus').value, assignee: $('modalAssignee').value || null };
+      const note = $('modalNote').value.trim();
+      if (note) changes.note = note;
+      saveCoordinatorUpdate(report, changes);
     };
   }
-  function possibleDuplicate(report) {
-    return reports.find(function (other) {
-      if (other.status === 'resolved' || other.category !== report.category) return false;
-      const distance = Math.sqrt(Math.pow(Number(other.x || 50) - Number(report.x || 50), 2) + Math.pow(Number(other.y || 50) - Number(report.y || 50), 2));
-      const age = Math.abs(Number(other.createdAt) - Number(report.createdAt));
-      return distance <= 9 && age <= 45 * 60 * 1000;
-    });
-  }
-  async function syncOutbox() {
-    if (!isConnected()) { showToast('No uplink available. Reports remain safely on this device.', 'error'); return; }
-    const pending = reports.filter(function (r) { return r.syncStatus === 'queued'; });
-    if (!pending.length) { showToast('Your outbox is already clear.'); return; }
-    const button = document.getElementById('syncNow');
-    if (button) { button.disabled = true; button.innerHTML = svg('radio') + ' Relaying reports…'; }
-    let sent = 0;
-    for (const report of pending) {
-      const valid = await verifyReport(report);
-      if (!valid) { showToast(reportRef(report) + ' failed signature verification.', 'error'); continue; }
-      await new Promise(function (resolve) { window.setTimeout(resolve, 380); });
-      report.syncStatus = 'synced'; report.syncedAt = Date.now();
-      await storePut(report); sent += 1;
-      traceEvents.unshift({ title: reportRef(report) + ' · ' + reportTitle(report), detail: 'Mesh relay · Acknowledged · Just now', state: 'delivered' });
-      reports = reports.map(function (item) { return item.id === report.id ? report : item; });
-      renderAll();
-    }
-    if (button) { button.innerHTML = svg('radio') + ' Sync outbox now'; }
-    if (sent) {
-      activityEvents.unshift({ type: 'relay', text: '<strong>' + sent + ' queued report' + (sent === 1 ? '' : 's') + ' relayed</strong> to command', time: 'Just now' });
-      renderAll(); showToast(sent + ' report' + (sent === 1 ? '' : 's') + ' received by the response desk.');
-    }
-  }
-  async function setOutage(value) {
-    demoOffline = Boolean(value);
-    saveStorage('fieldline-outage', String(demoOffline));
-    renderAll();
-    if (demoOffline) showToast('Primary uplink interrupted. Local capture is still available.', 'error');
-    else { showToast('Primary link restored. Checking the outbox…'); await syncOutbox(); }
-  }
-  function addActivity(text, type) {
-    activityEvents.unshift({ type: type || 'incoming', text: text, time: 'Just now' });
-    activityEvents = activityEvents.slice(0, 4);
-  }
+
+  // ---------- field form ----------
   async function submitReport(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
-    const location = document.getElementById('reportLocation').value;
-    const pos = locationMap[location] || locationMap['Northbank Clinic'];
+    const location = $('reportLocation').value;
+    const pos = gpsFix || locationMap[location] || locationMap['Northbank Clinic'];
+    const seq = await nextSeq();
     const report = {
-      id: uniqueId(), ref: 'RF-' + String(2842 + reports.filter(function (r) { return !r.demo; }).length).padStart(4, '0'),
-      category: document.getElementById('reportCategory').value,
+      id: uniqueId(),
+      ref: device.id.replace('-', '') + '-' + String(seq).padStart(4, '0'),
+      deviceId: device.id,
+      deviceSeq: seq,
+      category: $('reportCategory').value,
       severity: form.querySelector('input[name="severity"]:checked').value,
-      summary: document.getElementById('reportSummary').value.trim(), location: location,
-      reporter: document.getElementById('reporterName').value.trim() || 'Field volunteer',
-      lat: pos.lat, lng: pos.lng, x: pos.x + Math.random() * 5 - 2.5, y: pos.y + Math.random() * 5 - 2.5,
-      createdAt: Date.now(), status: 'open', syncStatus: 'queued', accessRisk: false
+      summary: $('reportSummary').value.trim(),
+      peopleAffected: Math.max(0, Math.min(100000, parseInt($('peopleAffected').value, 10) || 0)),
+      location: location,
+      lat: Math.round(pos.lat * 1e6) / 1e6,
+      lng: Math.round(pos.lng * 1e6) / 1e6,
+      locationSource: gpsFix ? 'gps' : 'landmark',
+      reporter: $('reporterName').value.trim() || 'Field volunteer',
+      createdAt: Date.now()
     };
-    report.possibleDuplicateOf = possibleDuplicate(report) ? possibleDuplicate(report).id : null;
     await signReport(report);
-    await storePut(report);
-    reports.unshift(report);
-    addActivity('<strong>' + escapeHTML(reportRef(report)) + ' saved on device</strong> · ' + escapeHTML(categoryLabel(report.category)), 'incoming');
-    traceEvents.unshift({ title: reportRef(report) + ' · ' + reportTitle(report), detail: (isConnected() ? 'Local outbox · Waiting for acknowledgment' : 'Device outbox · Link unavailable') + ' · Just now', state: 'waiting' });
-    renderAll();
-    const duplicateNote = report.possibleDuplicateOf ? ' Similar report flagged for review.' : '';
-    if (isConnected()) {
-      showToast(reportRef(report) + ' saved with a signed envelope.' + duplicateNote);
-      window.setTimeout(function () { syncOutbox(); }, 500);
-    } else showToast(reportRef(report) + ' saved locally. It will relay when a path opens.' + duplicateNote);
+    const item = { id: report.id, payload: report, state: 'pending', attempts: 0, nextAttemptAt: 0, lastError: null, sentAt: null, result: null };
+    await storePut('outbox', item);
+    outbox.unshift(item);
+    showToast(report.ref + (linkUp() ? ' saved on device. Sending…' : ' saved on device. It will send when the link returns.'));
     form.reset();
-    document.getElementById('reporterName').value = 'Northbank crew';
-    document.getElementById('charCount').textContent = '0 / 280';
+    gpsFix = null;
+    $('reporterName').value = 'Northbank crew';
+    $('peopleAffected').value = '1';
+    $('charCount').textContent = '0 / 280';
     document.querySelectorAll('.severity-choice').forEach(function (choice) { choice.classList.toggle('selected', choice.querySelector('input').checked); });
-    document.getElementById('reportLocation').value = 'Northbank Clinic';
+    $('reportLocation').value = 'Northbank Clinic';
     updateLocationLabel();
+    renderOutbox();
+    if (linkUp()) syncOutbox(true);
   }
   function updateLocationLabel() {
-    const name = document.getElementById('reportLocation').value;
-    const pos = locationMap[name] || locationMap['Northbank Clinic'];
-    document.getElementById('locationName').textContent = name + ', Riverbend';
-    document.getElementById('coordinates').innerHTML = pos.lat.toFixed(4) + '° N · ' + pos.lng.toFixed(4) + '° E <b>· GPS estimate</b>';
+    const name = $('reportLocation').value;
+    const pos = gpsFix || locationMap[name] || locationMap['Northbank Clinic'];
+    $('locationName').textContent = name + ', Riverbend';
+    $('coordinates').innerHTML = pos.lat.toFixed(4) + '° · ' + pos.lng.toFixed(4) + '° <b>· ' + (gpsFix ? 'GPS fix ±' + Math.round(gpsFix.accuracy || 0) + ' m' : 'landmark estimate') + '</b>';
   }
   function setUpVoice() {
-    const button = document.getElementById('voiceButton');
+    const button = $('voiceButton');
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Speech) { button.addEventListener('click', function () { showToast('Speech input is not available in this browser. Type the report instead.', 'error'); }); return; }
     button.addEventListener('click', function () {
       const recognition = new Speech(); recognition.lang = 'en-IN'; recognition.interimResults = false; recognition.maxAlternatives = 1;
       button.classList.add('listening'); button.innerHTML = svg('mic') + '<span>Listening</span>';
-      recognition.onresult = function (event) { const text = event.results[0][0].transcript; const input = document.getElementById('reportSummary'); input.value = (input.value ? input.value + ' ' : '') + text; input.dispatchEvent(new Event('input')); };
+      recognition.onresult = function (e) { const text = e.results[0][0].transcript; const input = $('reportSummary'); input.value = (input.value ? input.value + ' ' : '') + text; input.dispatchEvent(new Event('input')); };
       recognition.onerror = function () { showToast('Voice capture ended. You can type or try again.', 'error'); };
       recognition.onend = function () { button.classList.remove('listening'); button.innerHTML = svg('mic') + '<span>Voice</span>'; };
       try { recognition.start(); } catch (_) { button.classList.remove('listening'); }
     });
   }
+
+  // ---------- simulator controls ----------
+  function setSim(patch, announce) {
+    const wasUp = linkUp();
+    sim = Object.assign({}, sim, patch);
+    saveStorage('fieldline-sim', JSON.stringify(sim));
+    renderAll();
+    if (announce) showToast(linkUp() ? 'Field link: ' + simSummary() : 'Field link down. Reports will wait on the device.', linkUp() ? undefined : 'error');
+    if (!wasUp && linkUp()) syncOutbox(true);
+  }
+  async function resetDemo() {
+    if (!window.confirm('Reset the server to the demo scenario and clear this device\'s outbox?')) return;
+    try { await fetch(API + '/demo/reset', { method: 'POST' }); } catch (_) { showToast('Response desk unreachable.', 'error'); return; }
+    outbox = []; trace = [];
+    Object.keys(simStats).forEach(function (k) { simStats[k] = 0; });
+    await storeClear('outbox');
+    device.seq = 0;
+    await storePut('meta', { key: 'device', id: device.id, seq: 0 });
+    await refreshDesk();
+    showToast('Demo data reset.');
+  }
+
   function attachListeners() {
-    document.querySelectorAll('[data-view]').forEach(function (button) { button.addEventListener('click', function () { switchView(button.dataset.view); }); });
-    document.getElementById('networkToggle').addEventListener('click', function () { setOutage(!demoOffline); });
-    document.getElementById('networkScenario').addEventListener('click', function () { setOutage(!demoOffline); });
-    document.getElementById('reportForm').addEventListener('submit', submitReport);
-    document.getElementById('reportLocation').addEventListener('change', updateLocationLabel);
-    document.getElementById('reportSummary').addEventListener('input', function (event) { document.getElementById('charCount').textContent = event.target.value.length + ' / 280'; });
+    document.querySelectorAll('[data-view]').forEach(function (b) { b.addEventListener('click', function () { switchView(b.dataset.view); }); });
+    $('networkToggle').addEventListener('click', function () { setSim({ online: !sim.online }, true); });
+    $('networkScenario').addEventListener('click', function () { setSim({ online: !sim.online }, true); });
+    $('simOnline').addEventListener('change', function (e) { setSim({ online: e.target.checked }, true); });
+    $('simLatency').addEventListener('input', function (e) { setSim({ latency: Number(e.target.value) }); });
+    $('simJitter').addEventListener('input', function (e) { setSim({ jitter: Number(e.target.value) }); });
+    $('simLoss').addEventListener('input', function (e) { setSim({ loss: Number(e.target.value) }); });
+    $('simPresets').addEventListener('click', function (e) { const b = e.target.closest('[data-preset]'); if (b) setSim(SIM_PRESETS[b.dataset.preset], true); });
+    $('resetDemo').addEventListener('click', resetDemo);
+    $('reportForm').addEventListener('submit', submitReport);
+    $('reportLocation').addEventListener('change', function () { gpsFix = null; updateLocationLabel(); });
+    $('reportSummary').addEventListener('input', function (e) { $('charCount').textContent = e.target.value.length + ' / 280'; });
     document.querySelectorAll('.severity-choice input').forEach(function (input) { input.addEventListener('change', function () { document.querySelectorAll('.severity-choice').forEach(function (item) { item.classList.toggle('selected', item.querySelector('input').checked); }); }); });
-    document.getElementById('syncNow').addEventListener('click', syncOutbox);
+    $('syncNow').addEventListener('click', function () { syncOutbox(true); });
+    $('retryFailed').addEventListener('click', retryFailed);
+    $('staleMinutes').value = String(staleMinutes);
+    $('staleMinutes').addEventListener('change', function (e) { staleMinutes = Number(e.target.value); saveStorage('fieldline-stale', String(staleMinutes)); refreshDesk(); });
     document.querySelectorAll('.queue-tab').forEach(function (tab) { tab.addEventListener('click', function () { activeFilter = tab.dataset.filter; document.querySelectorAll('.queue-tab').forEach(function (item) { item.classList.toggle('active', item === tab); }); renderQueue(); }); });
-    document.getElementById('reportRows').addEventListener('click', function (event) { const row = event.target.closest('[data-report-id]'); if (row) openReport(row.dataset.reportId); });
-    document.getElementById('insightRows').addEventListener('click', function (event) { const row = event.target.closest('[data-report-id]'); if (row) openReport(row.dataset.reportId); });
-    document.getElementById('queueList').addEventListener('click', function (event) { const row = event.target.closest('[data-report-id]'); if (row) openReport(row.dataset.reportId); });
-    document.getElementById('mapPins').addEventListener('click', function (event) { const pin = event.target.closest('[data-report-id]'); if (pin) openReport(pin.dataset.reportId); });
-    document.getElementById('globalSearch').addEventListener('input', function (event) { searchTerm = event.target.value; renderQueue(); renderTables(); });
-    document.getElementById('insightSearch').addEventListener('input', function (event) { searchTerm = event.target.value; renderTables(); });
-    document.getElementById('reportFilter').addEventListener('click', function () {
-      const cats = ['all', 'medical', 'water', 'rescue', 'shelter', 'infrastructure'];
+    ['reportRows', 'insightRows', 'attentionRows', 'queueList', 'mapPins'].forEach(function (id) {
+      $(id).addEventListener('click', function (e) { const row = e.target.closest('[data-report-id]'); if (row) openReport(row.dataset.reportId); });
+    });
+    $('modalContent').addEventListener('click', function (e) { const b = e.target.closest('[data-open-report]'); if (b) openReport(b.dataset.openReport); });
+    $('globalSearch').addEventListener('input', function (e) { searchTerm = e.target.value; renderQueue(); renderTables(); renderAttention(); });
+    $('insightSearch').addEventListener('input', function (e) { searchTerm = e.target.value; renderTables(); });
+    $('reportFilter').addEventListener('click', function () {
+      const cats = ['all'].concat(S.CATEGORIES);
       categoryFilter = cats[(cats.indexOf(categoryFilter) + 1) % cats.length];
-      document.getElementById('reportFilter').innerHTML = (categoryFilter === 'all' ? 'All categories' : categoryLabel(categoryFilter)) + ' <span>⌄</span>';
-      renderTables();
+      $('reportFilter').innerHTML = (categoryFilter === 'all' ? 'All categories' : categoryLabel(categoryFilter)) + ' <span>⌄</span>';
+      renderTables(); renderQueue(); renderAttention();
     });
-    document.getElementById('modalClose').addEventListener('click', function () { document.getElementById('reportModal').hidden = true; });
-    document.getElementById('reportModal').addEventListener('click', function (event) { if (event.target.id === 'reportModal') event.currentTarget.hidden = true; });
-    document.addEventListener('keydown', function (event) { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); document.getElementById('globalSearch').focus(); } if (event.key === 'Escape') document.getElementById('reportModal').hidden = true; if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && document.getElementById('view-report').classList.contains('active')) document.getElementById('reportForm').requestSubmit(); });
-    document.getElementById('fitMap').addEventListener('click', function () { showToast('Map centered on all active response areas.'); });
-    document.getElementById('mapLayerButton').addEventListener('click', function (event) { const button = event.currentTarget; const flood = button.textContent.indexOf('Flood') >= 0; button.innerHTML = (flood ? 'Report density' : 'Flood impact') + ' <span>⌄</span>'; document.querySelector('.map-label-flood').style.opacity = flood ? '.25' : '1'; showToast(flood ? 'Showing report density layer.' : 'Showing flood impact layer.'); });
-    document.getElementById('gpsButton').addEventListener('click', function () {
-      if (!navigator.geolocation) { showToast('GPS is unavailable here. Using the selected landmark estimate.', 'error'); return; }
-      navigator.geolocation.getCurrentPosition(function (position) { document.getElementById('coordinates').innerHTML = position.coords.latitude.toFixed(4) + '° N · ' + position.coords.longitude.toFixed(4) + '° E <b>· GPS location</b>'; showToast('Location refreshed for this report.'); }, function () { showToast('Location permission unavailable. Landmark estimate retained.', 'error'); }, { timeout: 4500, maximumAge: 60000 });
+    $('modalClose').addEventListener('click', function () { $('reportModal').hidden = true; });
+    $('reportModal').addEventListener('click', function (e) { if (e.target.id === 'reportModal') e.currentTarget.hidden = true; });
+    document.addEventListener('keydown', function (e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('globalSearch').focus(); }
+      if (e.key === 'Escape') $('reportModal').hidden = true;
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && $('view-report').classList.contains('active')) $('reportForm').requestSubmit();
     });
-    document.getElementById('mobileMenu').addEventListener('click', function () { document.getElementById('sidebar').classList.toggle('open'); });
-    window.addEventListener('online', function () { if (!demoOffline) syncOutbox(); updateNetworkUI(); });
-    window.addEventListener('offline', updateNetworkUI);
+    $('fitMap').addEventListener('click', function () { showToast('Map centered on all active response areas.'); });
+    $('mapLayerButton').addEventListener('click', function (e) { const b = e.currentTarget; const flood = b.textContent.indexOf('Flood') >= 0; b.innerHTML = (flood ? 'Report density' : 'Flood impact') + ' <span>⌄</span>'; document.querySelector('.map-label-flood').style.opacity = flood ? '.25' : '1'; });
+    $('gpsButton').addEventListener('click', function () {
+      if (!navigator.geolocation) { showToast('GPS is unavailable here. Using the landmark estimate.', 'error'); return; }
+      navigator.geolocation.getCurrentPosition(function (position) {
+        gpsFix = { lat: position.coords.latitude, lng: position.coords.longitude, accuracy: position.coords.accuracy };
+        updateLocationLabel();
+        showToast('GPS fix attached to this report.');
+      }, function () { showToast('Location permission unavailable. Landmark estimate kept.', 'error'); }, { timeout: 8000, maximumAge: 60000, enableHighAccuracy: true });
+    });
+    $('mobileMenu').addEventListener('click', function () { $('sidebar').classList.toggle('open'); });
+    document.querySelector('.alert-close').addEventListener('click', function (e) { e.currentTarget.closest('.alert-strip').remove(); });
     setUpVoice();
   }
+
   async function init() {
     db = await openDatabase();
-    await seedIfEmpty();
-    document.getElementById('currentDateLabel').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date()) + ' · Response window active';
-    document.getElementById('lastUpdated').textContent = 'just now';
+    await loadDevice();
+    outbox = (await storeGetAll('outbox')).sort(function (a, b) { return b.payload.createdAt - a.payload.createdAt; });
+    // A send interrupted by closing the page is simply retried.
+    outbox.forEach(function (i) { if (i.state === 'sending') { i.state = 'pending'; i.nextAttemptAt = 0; } });
+    $('currentDateLabel').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date()) + ' · Response window active';
     attachListeners();
     updateLocationLabel();
     renderAll();
+    await refreshDesk();
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('./sw.js').catch(function () {});
-    if (isConnected() && reports.some(function (r) { return r.syncStatus === 'queued'; })) window.setTimeout(syncOutbox, 1400);
+    // Retry scheduler: wakes due reports and keeps the countdowns honest.
+    window.setInterval(function () {
+      if (linkUp() && outbox.some(function (i) { return i.state === 'pending' && i.nextAttemptAt <= Date.now(); })) syncOutbox();
+      if ($('view-report').classList.contains('active')) renderOutbox();
+    }, 1000);
+    window.setInterval(refreshDesk, 5000);
+    syncOutbox(true);
   }
   init();
 }());
