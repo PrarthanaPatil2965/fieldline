@@ -21,7 +21,7 @@ from .sms import SmsGateway
 from .store import HttpError, ReportStore
 
 ROOT = Path(__file__).resolve().parents[1]
-STATIC_FILES = {"index.html", "app.js", "flood.js", "i18n.js", "shared.js", "styles.css", "sw.js", "manifest.json", "fieldline.svg", "app.html", "mobile.js", "voice.js", "intro3d.js", "mobile.css"}
+STATIC_FILES = {"index.html", "app.js", "flood.js", "i18n.js", "shared.js", "styles.css", "sw.js", "manifest.json", "fieldline.svg", "app.html", "mobile.js", "voice.js", "mobile.css"}
 SMS_POLL_SECONDS = 1.0
 
 
