@@ -819,6 +819,7 @@
   }
   function setUpVoice() {
     const button = $('voiceButton'), input = $('reportSummary');
+    if (!window.FieldlineVoice) { button.addEventListener('click', function () { showToast('Voice input did not load. Restart the server and reload the page, or type the report.', 'error'); }); return; }
     let base = '';
     const label = { idle: 'Voice', listening: 'Listening… tap to stop', recording: 'Recording… tap to stop', working: 'Transcribing…' };
     window.FieldlineVoice.attach(button, {
@@ -952,6 +953,7 @@
   }
 
   async function init() {
+    try { setUpIntro(); } catch (err) { console.error('Landing page failed to start', err); }
     db = await openDatabase();
     storagePersistent = !!db;
     await loadDevice();
@@ -965,7 +967,6 @@
     renderAll();
     // Deep links from the resident app, e.g. ./#report
     if (/^#(report|dashboard|network|insights|flood)$/.test(location.hash)) switchView(location.hash.slice(1));
-    setUpIntro();
     await refreshDesk();
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('./sw.js').catch(function () {});
     // Retry scheduler: wakes due reports and keeps the countdowns honest.
