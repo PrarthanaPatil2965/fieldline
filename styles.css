@@ -104,7 +104,7 @@
 .sensor-card.level-danger{border-top-color:#d85c50;background:#fffaf9}
 .sensor-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px}
 .sensor-head h3{font-size:12px;margin:0;color:#16272b}
-.sensor-chart{width:100%;height:112px;display:block;background:#f8faf7;border-radius:8px}
+.sensor-chart{width:100%;height:116px;display:block;background:#f8faf7;border-radius:8px}
 .sensor-stats{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px}
 .sensor-stats div{background:#f6f8f4;border-radius:7px;padding:6px 8px}
 .sensor-stats small{display:block;font:7px 'DM Mono',monospace;color:#9aa69e;margin-bottom:3px}
@@ -143,3 +143,38 @@
 .alert-table th:nth-child(6),.alert-table td:nth-child(6){width:82px}
 .alert-table td{overflow-wrap:anywhere}
 .alert-msg,.alert-reason{max-width:none}
+
+/* --- flood chart legend, alert language toggle and SMS broadcast --- */
+.chart-legend{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 10px;font:7px 'DM Mono',monospace;color:#7b8a82}
+.chart-legend span{display:inline-flex;align-items:center;gap:5px}
+.chart-legend i{display:inline-block}
+.legend-line{width:14px;height:2px;background:#1d715d;border-radius:2px}
+.legend-dot{width:6px;height:6px;border-radius:50%;background:#a9b6ae}
+.legend-bar{width:7px;height:11px;background:#6aa7c7;opacity:.65;border-radius:1px}
+.legend-dash{width:14px;height:0;border-top:1px dashed #e68b52}
+.alert-log-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lang-toggle{display:inline-flex;border:1px solid #dfe8df;border-radius:7px;overflow:hidden;background:#fff}
+.lang-toggle button{border:0;background:transparent;padding:5px 10px;font:8px 'DM Mono',monospace;color:#5f716a;cursor:pointer}
+.lang-toggle button+button{border-left:1px solid #dfe8df}
+.lang-toggle button.active{background:#1d715d;color:#fff}
+.sms-send{white-space:nowrap}
+.sms-bar{display:flex;flex-direction:column;gap:3px;background:transparent;border:0;padding:2px 0;cursor:pointer;text-align:left;margin:4px 0}
+.sms-bar-track{display:flex;width:74px;height:6px;border-radius:3px;overflow:hidden;background:#eef2ee}
+.sms-bar-track i{display:block;height:100%}
+.sms-delivered{background:#1d715d}.sms-pending{background:#e3b04b}.sms-failed{background:#d85c50}
+.sms-counts{font:7px 'DM Mono',monospace;color:#7b8a82;white-space:nowrap}
+.sms-retry{display:block;margin-top:2px}
+.sms-detail-row td{background:#f7faf6}
+.sms-detail{border:1px solid #e2ebe2;border-radius:8px;padding:8px;background:#fff}
+.sms-detail-head{font:7px 'DM Mono',monospace;color:#6f7d77;margin-bottom:6px}
+.sms-table{width:100%;border-collapse:collapse;font-size:8px;color:#40564c}
+.sms-table th{font:7px 'DM Mono',monospace;color:#9aa69e;text-align:left;padding:3px 4px;border-bottom:1px solid #e6ede6}
+.sms-table td{padding:3px 4px;border-bottom:1px solid #f0f4ef;vertical-align:top}
+.sms-text{color:#7b8a82;max-width:280px}
+.sms-status{font:7px 'DM Mono',monospace;text-transform:uppercase}
+.sms-delivered,.sms-status.sms-delivered{color:#1d715d}
+.sms-status.sms-queued{color:#8a7a2c}
+.sms-status.sms-sent{color:#2f6f92}
+.sms-status.sms-failed{color:#c0574b}
+.chart-bar-label{font:9px 'DM Mono',monospace;fill:#6f7d77}
+.chart-key .key-watch{background:#e3b04b}.chart-key .key-warning{background:#e68b52}.chart-key .key-danger{background:#d85c50}

@@ -34,6 +34,9 @@ def create_app(
 ) -> FastAPI:
     if store is None:
         store = ReportStore(db=Database(os.environ.get("FIELDLINE_DB", str(ROOT / "data" / "fieldline.db"))))
+    # The flood store seeds the sensors, so it must exist before the SMS
+    # gateway seeds the residents that reference them.
+    flood = flood_store or FloodStore(store.db, now=store.now)
     gateway = sms_gateway or SmsGateway(
         store.db,
         now=store.now,
@@ -61,7 +64,7 @@ def create_app(
     )
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.state.report_store = store
-    app.state.flood_store = flood_store or FloodStore(store.db, now=store.now)
+    app.state.flood_store = flood
     app.state.sms_gateway = gateway
     app.state.allow_reset = (
         os.environ.get("FIELDLINE_ALLOW_RESET", "1") != "0" if allow_reset is None else allow_reset

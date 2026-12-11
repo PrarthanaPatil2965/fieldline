@@ -61,19 +61,13 @@
 
       <div class="sidebar-divider"></div>
       <div class="nav-label">FIELD TEAMS</div>
-      <div class="team-list">
-        <div class="team-row"><span class="team-status status-green"></span><span>Northbank crew</span><small>04</small></div>
-        <div class="team-row"><span class="team-status status-amber"></span><span>East shelter team</span><small>03</small></div>
-        <div class="team-row"><span class="team-status status-blue"></span><span>Rapid medical unit</span><small>02</small></div>
+      <div class="team-list" id="teamList">
+        <div class="team-row"><span class="team-status status-green"></span><span>Northbank crew</span><small data-team-count="Northbank crew">—</small></div>
+        <div class="team-row"><span class="team-status status-amber"></span><span>East shelter team</span><small data-team-count="East shelter team">—</small></div>
+        <div class="team-row"><span class="team-status status-blue"></span><span>Rapid medical unit</span><small data-team-count="Rapid medical unit">—</small></div>
       </div>
 
       <div class="sidebar-spacer"></div>
-      <div class="relay-card">
-        <div class="relay-card-top"><span class="relay-orbit"><svg><use href="#i-radio"/></svg></span><span class="relay-live"><i></i> MESH READY</span></div>
-        <strong>Local relay node</strong>
-        <p>Reports can hop across nearby devices while the backhaul is down.</p>
-        <button class="text-action" data-view="network">View network <svg><use href="#i-arrow"/></svg></button>
-      </div>
       <div class="profile-row"><div class="profile-avatar" id="authAvatar">?</div><div class="profile-copy"><strong id="authName">Field reporter</strong><small id="authRole">Not signed in</small></div><button class="auth-button" id="authButton" type="button">Sign in</button></div>
     </aside>
 
@@ -83,7 +77,7 @@
         <div class="breadcrumbs"><span>RIVERBEND RESPONSE</span><b>/</b><strong id="crumbCurrent">FLOOD WARNING</strong><span class="demo-chip">DEMO SCENARIO</span></div>
         <div class="topbar-actions">
           <label class="search-box"><svg><use href="#i-search"/></svg><input id="globalSearch" type="search" placeholder="Search reports" aria-label="Search reports"><kbd>⌘ K</kbd></label>
-          <label class="language-control"><span class="language-caption">Language</span><select id="languageSelect" aria-label="Interface language">
+          <label class="language-control" id="languageControl"><span class="language-caption">Language</span><select id="languageSelect" aria-label="Interface language">
             <option value="en-IN">English</option><option value="as-IN">অসমীয়া</option><option value="bn-IN">বাংলা</option><option value="brx-IN">बड़ो</option><option value="doi-IN">डोगरी</option><option value="gu-IN">ગુજરાતી</option><option value="hi-IN">हिन्दी</option><option value="kn-IN">ಕನ್ನಡ</option><option value="ks-IN">कॉशुर / کٲشُر</option><option value="kok-IN">कोंकणी</option><option value="mai-IN">मैथिली</option><option value="ml-IN">മലയാളം</option><option value="mni-IN">মেইতেইলোন</option><option value="mr-IN">मराठी</option><option value="ne-IN">नेपाली</option><option value="od-IN">ଓଡ଼ିଆ</option><option value="pa-IN">ਪੰਜਾਬੀ</option><option value="sa-IN">संस्कृतम्</option><option value="sat-IN">ᱥᱟᱱᱛᱟᱲᱤ</option><option value="sd-IN">سنڌي</option><option value="ta-IN">தமிழ்</option><option value="te-IN">తెలుగు</option><option value="ur-IN">اردو</option>
           </select><span id="languageStatus" class="language-status" role="status" aria-live="polite"></span></label>
           <button class="icon-button notification-button" aria-label="Notifications"><svg><use href="#i-bell"/></svg><i></i></button>
@@ -116,11 +110,19 @@
           </div>
         </article>
 
+        <div class="chart-legend" id="chartLegend">
+          <span><i class="legend-line legend-smoothed"></i> Smoothed level</span>
+          <span><i class="legend-dot legend-raw"></i> Raw reading</span>
+          <span><i class="legend-bar legend-rain"></i> Rain (0–50 mm/h)</span>
+          <span><i class="legend-dash legend-threshold"></i> Watch / warning / danger thresholds</span>
+        </div>
+
         <div class="sensor-grid" id="sensorGrid"><div class="empty-state">Loading sensors…</div></div>
 
         <div class="content-grid flood-lower-grid">
           <article class="panel alert-log-panel">
-            <div class="panel-heading"><div><div class="panel-kicker">ALERT LOG · NEWEST FIRST</div><h2>Alerts and why they fired <span class="queue-count" id="alertCount">00</span></h2></div><label class="stale-select"><input type="checkbox" id="hideInfo"> Hide sensor glitches</label></div>
+            <div class="panel-heading"><div><div class="panel-kicker">ALERT LOG · NEWEST FIRST</div><h2>Alerts and why they fired <span class="queue-count" id="alertCount">00</span></h2></div><div class="alert-log-tools"><div class="lang-toggle" id="alertLangToggle" role="group" aria-label="Alert language"><button type="button" data-alert-lang="en" class="active" aria-pressed="true">EN</button><button type="button" data-alert-lang="hi" aria-pressed="false">हिंदी</button><button type="button" data-alert-lang="mr" aria-pressed="false">मराठी</button></div><label class="stale-select"><input type="checkbox" id="hideInfo"> Hide sensor glitches</label></div></div>
+            <p class="flood-note">Alert messages are translated on the server (English, हिंदी, मराठी) — no internet needed. <b>Simulated SMS gateway</b>: SMS rows are queued server-side and their delivery is simulated.</p>
             <div class="report-table-wrap"><table class="report-table alert-table"><thead><tr><th>TIME</th><th>SENSOR</th><th>LEVEL</th><th>MESSAGE (SMS-READY)</th><th>RULE THAT FIRED</th><th></th></tr></thead><tbody id="alertRows"></tbody></table></div>
           </article>
           <aside class="flood-side">
@@ -145,7 +147,7 @@
 
       <section class="view" id="view-dashboard" data-title="SITUATION BOARD">
         <div class="page-heading">
-          <div><div class="eyebrow"><span class="eyebrow-dot"></span> INCIDENT DESK <span class="eyebrow-sep">/</span> FLOOD RESPONSE</div><h1>Good morning, Asha <span class="wave">✳</span></h1><p class="page-subtitle">Here’s the latest across Riverbend. <span id="currentDateLabel">Response window active</span></p></div>
+          <div><div class="eyebrow"><span class="eyebrow-dot"></span> INCIDENT DESK <span class="eyebrow-sep">/</span> FLOOD RESPONSE</div><h1>Response desk <span class="wave">✳</span></h1><p class="page-subtitle">Here’s the latest across Riverbend. <span id="currentDateLabel">Response window active</span></p></div>
           <div class="heading-actions"><span class="last-sync"><svg><use href="#i-clock"/></svg> Updated <strong id="lastUpdated">just now</strong></span><button class="button button-primary" data-view="report"><svg><use href="#i-plus"/></svg> Log a report</button></div>
         </div>
 
@@ -275,7 +277,7 @@
       <section class="view" id="view-insights" data-title="MISSION INSIGHTS">
         <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-dot"></span> DECISION SUPPORT <span class="eyebrow-sep">/</span> EXPLAINABLE PRIORITY</div><h1>See the need behind the signal.</h1><p class="page-subtitle">A shared, time-aware picture for teams working with incomplete information.</p></div><span class="window-chip"><svg><use href="#i-clock"/></svg> Last 24 hours <b>⌄</b></span></div>
         <div class="insight-kpis"><article class="panel insight-kpi"><span>Reports on the desk</span><strong id="insightReceived">0</strong><small id="insightOpen">0 still open</small></article><article class="panel insight-kpi"><span>Median time to first action</span><strong id="medianTriage">—</strong><small>From arrival to first coordinator update</small></article><article class="panel insight-kpi"><span>Duplicate deliveries discarded</span><strong id="dupSuppressed">0</strong><small id="lateStat">0 arrived out of order</small></article><article class="panel insight-kpi"><span>Possible duplicate incidents</span><strong id="duplicateStat">00</strong><small>Same need, within 300 m and 45 min</small></article></div>
-        <div class="content-grid insight-main-grid"><article class="panel chart-panel"><div class="panel-heading"><div><div class="panel-kicker">INCOMING NEEDS</div><h2>Report volume by hour</h2></div><span class="chart-key"><span class="stack-chip">ILLUSTRATIVE</span> <i></i> Reports <i></i> Critical</span></div><div class="chart-area"><div class="chart-ylabels"><span>30</span><span>20</span><span>10</span><span>0</span></div><svg viewBox="0 0 700 250" preserveAspectRatio="none" class="volume-chart"><defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#7fc3aa" stop-opacity=".35"/><stop offset="1" stop-color="#7fc3aa" stop-opacity="0"/></linearGradient></defs><path class="chart-gridline" d="M0 20H700M0 85H700M0 150H700M0 215H700"/><path class="chart-area-fill" d="M0 186 C40 178 55 145 90 154 S136 192 175 151 S230 99 265 124 S310 171 350 132 S394 78 435 110 S480 159 525 92 S575 62 610 94 S660 127 700 48 V220 H0Z"/><path class="chart-line" d="M0 186 C40 178 55 145 90 154 S136 192 175 151 S230 99 265 124 S310 171 350 132 S394 78 435 110 S480 159 525 92 S575 62 610 94 S660 127 700 48"/><path class="critical-line" d="M0 214 C60 210 70 199 110 204 S160 217 205 194 S250 185 290 200 S355 194 397 169 S455 184 500 159 S552 150 590 174 S650 163 700 142"/><circle cx="700" cy="48" r="5" class="chart-current"/></svg><div class="chart-xlabels"><span>06:00</span><span>09:00</span><span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span><span>NOW</span></div></div><div class="chart-callout"><span class="chart-callout-dot"></span><strong>Spike at 17:00</strong><span>Coincides with rising water level at East Canal. 6 reports in 20 minutes.</span></div></article>
+        <div class="content-grid insight-main-grid"><article class="panel chart-panel"><div class="panel-heading"><div><div class="panel-kicker">FLOOD ALERTS</div><h2>Alerts per hour by level</h2></div><span class="chart-key"><span class="stack-chip">LIVE DATA</span> <i class="key-watch"></i> Watch <i class="key-warning"></i> Warning <i class="key-danger"></i> Danger</span></div><div class="chart-area" id="alertHourChart"><div class="chart-ylabels" id="alertHourYLabels"><span>0</span></div><svg viewBox="0 0 700 250" preserveAspectRatio="none" class="volume-chart" id="alertHourSvg"></svg><div class="chart-xlabels" id="alertHourXLabels"></div></div><div class="chart-callout" id="alertHourCallout"><span class="chart-callout-dot"></span><strong>Loading alert history…</strong><span>Counts come from the server alert log.</span></div></article>
           <article class="panel priority-model-panel"><div class="panel-kicker">PRIORITY EXPLAINER</div><h2>Urgency is visible.</h2><p>Every ranked report shows the factors that moved it up the queue. Coordinators stay in control.</p><div class="priority-formula"><div><span>Urgency</span><b>× 0.55</b><i style="width:55%"></i></div><div><span>People affected (log scale, 100+ = full)</span><b>× 0.25</b><i style="width:25%"></i></div><div><span>Time since capture (2 h+ = full)</span><b>× 0.20</b><i style="width:20%"></i></div></div><p class="formula-note">P1 ≥ 60 · P2 ≥ 35 · P3 below. Age counts from capture on the device, so a report delayed in an outbox is not treated as new.</p><div class="human-review"><span><svg><use href="#i-shield"/></svg></span><div><strong>Human-reviewed dispatch</strong><small>Score recommends; coordinator decides.</small></div></div></article></div>
         <div class="panel insight-table-panel"><div class="panel-heading"><div><div class="panel-kicker">REPORT REGISTER</div><h2>All field reports</h2></div><label class="table-search"><svg><use href="#i-search"/></svg><input id="insightSearch" type="search" placeholder="Filter by need or location"></label></div><div class="report-table-wrap"><table class="report-table insight-table"><thead><tr><th>REPORT</th><th>LOCATION</th><th>PRIORITY</th><th>CAPTURED</th><th>DELIVERY</th><th>ASSIGNEE</th><th>STATUS</th></tr></thead><tbody id="insightRows"></tbody></table></div></div>
       </section>

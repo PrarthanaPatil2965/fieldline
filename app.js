@@ -572,8 +572,93 @@
     }
   }
 
+  function renderTeamCounts() {
+    // Counts come from the report assignees, not from hard-coded numbers.
+    const counts = {};
+    deskReports().forEach(function (r) { if (r.assignee) counts[r.assignee] = (counts[r.assignee] || 0) + 1; });
+    document.querySelectorAll('#teamList [data-team-count]').forEach(function (node) {
+      const name = node.getAttribute('data-team-count');
+      node.textContent = counts[name] ? String(counts[name]).padStart(2, '0') : '00';
+    });
+    const known = Array.prototype.map.call(document.querySelectorAll('#teamList [data-team-count]'), function (n) { return n.getAttribute('data-team-count'); });
+    Object.keys(counts).filter(function (name) { return known.indexOf(name) < 0; }).forEach(function (name) {
+      const row = document.createElement('div');
+      row.className = 'team-row';
+      row.innerHTML = '<span class="team-status status-blue"></span><span>' + escapeHTML(name) + '</span><small data-team-count="' + escapeHTML(name) + '">' + String(counts[name]).padStart(2, '0') + '</small>';
+      $('teamList').appendChild(row);
+    });
+  }
+
+  async function renderAlertHourChart() {
+    const svg = $('alertHourSvg');
+    if (!svg) return;
+    let flood = null;
+    try {
+      const res = await fetch(API + '/flood/state', { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      flood = await res.json();
+    } catch (_) {
+      $('alertHourCallout').innerHTML = '<span class="chart-callout-dot"></span><strong>Flood service unreachable</strong><span>Start the backend to see the alert history.</span>';
+      return;
+    }
+    const alerts = flood.alerts || [];
+    const buckets = {};   // hour -> { watch, warning, danger }
+    alerts.forEach(function (a) {
+      if (a.kind !== 'level') return;              // level changes only
+      const hour = new Date(a.ts).getHours();
+      buckets[hour] = buckets[hour] || { watch: 0, warning: 0, danger: 0 };
+      if (buckets[hour][a.level] != null) buckets[hour][a.level] += 1;
+    });
+    const hours = [];
+    for (let h = 0; h < 24; h += 1) if (buckets[h]) hours.push(h);
+    if (!hours.length) {
+      svg.innerHTML = '';
+      $('alertHourYLabels').innerHTML = '<span>0</span>';
+      $('alertHourXLabels').innerHTML = '';
+      $('alertHourCallout').innerHTML = '<span class="chart-callout-dot"></span><strong>No level alerts yet</strong><span>The river is still normal. Alerts appear here as the gauges escalate.</span>';
+      return;
+    }
+    const max = Math.max(1, Math.max.apply(null, hours.map(function (h) { return buckets[h].watch + buckets[h].warning + buckets[h].danger; })));
+    const top = 220, bottom = 20, left = 0, width = 700;
+    const slot = width / hours.length;
+    let out = '<path class="chart-gridline" d="M0 20H700M0 85H700M0 150H700M0 215H700"/>';
+    hours.forEach(function (h, index) {
+      const b = buckets[h];
+      const total = b.watch + b.warning + b.danger;
+      let y = bottom;
+      const x = left + index * slot + slot * 0.2;
+      const w = slot * 0.6;
+      [['danger', '#d85c50'], ['warning', '#e68b52'], ['watch', '#e3b04b']].forEach(function (pair) {
+        const n = b[pair[0]];
+        if (!n) return;
+        const bh = n / max * (bottom - top);
+        y -= bh;
+        out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + pair[1] + '" opacity=".85"><title>' + h + ':00 · ' + pair[0] + ' ' + n + '</title></rect>';
+      });
+      out += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (y - 6).toFixed(1) + '" text-anchor="middle" class="chart-bar-label">' + total + '</text>';
+    });
+    svg.innerHTML = out;
+    $('alertHourYLabels').innerHTML = [max, Math.round(max * 0.66), Math.round(max * 0.33), 0].map(function (v) { return '<span>' + v + '</span>'; }).join('');
+    $('alertHourXLabels').innerHTML = hours.map(function (h) { return '<span>' + String(h).padStart(2, '0') + ':00</span>'; }).join('');
+    const peak = hours.reduce(function (a, b) { return (buckets[b].watch + buckets[b].warning + buckets[b].danger) > (buckets[a].watch + buckets[a].warning + buckets[a].danger) ? b : a; });
+    const peakCount = buckets[peak].watch + buckets[peak].warning + buckets[peak].danger;
+    $('alertHourCallout').innerHTML = '<span class="chart-callout-dot"></span><strong>Peak at ' + String(peak).padStart(2, '0') + ':00</strong><span>' + peakCount + ' level change(s) — ' + buckets[peak].danger + ' danger, ' + buckets[peak].warning + ' warning, ' + buckets[peak].watch + ' watch. Computed from the server alert log.</span>';
+  }
+
+  async function updateLanguageMenu() {
+    try {
+      const res = await fetch(API + '/i18n/languages', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.configured) {
+        const control = $('languageControl');
+        if (control) control.hidden = true;
+      }
+    } catch (_) { /* keep the menu if the API cannot be reached */ }
+  }
+
   function renderAll() {
-    renderQueue(); renderPins(); renderTables(); renderAttention(); renderActivity(); renderTrace(); renderOutbox(); updateNetworkUI(); updateStats();
+    renderQueue(); renderPins(); renderTables(); renderAttention(); renderActivity(); renderTrace(); renderOutbox(); updateNetworkUI(); updateStats(); renderTeamCounts();
   }
 
   function showToast(message, kind) {
@@ -591,6 +676,7 @@
     const view = $('view-' + valid);
     $('crumbCurrent').textContent = view ? view.dataset.title : 'FLOOD WARNING';
     $('sidebar').classList.remove('open');
+    if (valid === 'insights') renderAlertHourChart();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -815,6 +901,8 @@
       if ($('view-report').classList.contains('active')) renderOutbox();
     }, 1000);
     window.setInterval(refreshDesk, 5000);
+    updateLanguageMenu();
+    renderAlertHourChart();
     syncOutbox(true);
   }
   init();
