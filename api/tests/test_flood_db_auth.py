@@ -107,33 +107,53 @@ class SqlitePersistence(unittest.TestCase):
     def test_reports_survive_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "fieldline.db"
-            first = ReportStore(db=Database(path), now=lambda: T0, seed=False)
-            first.ingest(make_report())
-            first.update("test-000001-aaaa", {"baseVersion": 1, "assignee": "Northbank crew", "by": "coordinator"})
-            first.db.conn.close()
+            first_db = Database(path)
+            again_db = None
+            try:
+                first = ReportStore(db=first_db, now=lambda: T0, seed=False)
+                first.ingest(make_report())
+                first.update("test-000001-aaaa", {"baseVersion": 1, "assignee": "Northbank crew", "by": "coordinator"})
+                first_db.conn.close()
+                first_db = None
 
-            again = ReportStore(db=Database(path), now=lambda: T0, seed=False)
-            report = again.list()["reports"][0]
-            self.assertEqual(report["assignee"], "Northbank crew")
-            self.assertEqual(report["version"], 2)
-            self.assertEqual(len(report["history"]), 2)
-            self.assertEqual(again.ingest(make_report())["result"], "duplicate", "idempotency survives restart")
+                again_db = Database(path)
+                again = ReportStore(db=again_db, now=lambda: T0, seed=False)
+                report = again.list()["reports"][0]
+                self.assertEqual(report["assignee"], "Northbank crew")
+                self.assertEqual(report["version"], 2)
+                self.assertEqual(len(report["history"]), 2)
+                self.assertEqual(again.ingest(make_report())["result"], "duplicate", "idempotency survives restart")
+            finally:
+                if first_db is not None:
+                    first_db.conn.close()
+                if again_db is not None:
+                    again_db.conn.close()
 
 
     def test_flood_readings_and_acks_survive_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "fieldline.db"
-            first = FloodStore(Database(path), now=lambda: T0)
-            first.add_reading({"sensorId": "S2", "levelM": 2.0, "rainMmH": 1})
-            key = first.state()["alerts"][0]["key"]
-            first.acknowledge(key, "coordinator")
-            count = len(first.state()["timeline"])
-            first.db.conn.close()
+            first_db = Database(path)
+            again_db = None
+            try:
+                first = FloodStore(first_db, now=lambda: T0)
+                first.add_reading({"sensorId": "S2", "levelM": 2.0, "rainMmH": 1})
+                key = first.state()["alerts"][0]["key"]
+                first.acknowledge(key, "coordinator")
+                count = len(first.state()["timeline"])
+                first_db.conn.close()
+                first_db = None
 
-            again = FloodStore(Database(path), now=lambda: T0)
-            state = again.state()
-            self.assertEqual(len(state["timeline"]), count, "restart must not drop readings")
-            self.assertEqual(next(a for a in state["alerts"] if a["key"] == key)["ack"]["by"], "coordinator")
+                again_db = Database(path)
+                again = FloodStore(again_db, now=lambda: T0)
+                state = again.state()
+                self.assertEqual(len(state["timeline"]), count, "restart must not drop readings")
+                self.assertEqual(next(a for a in state["alerts"] if a["key"] == key)["ack"]["by"], "coordinator")
+            finally:
+                if first_db is not None:
+                    first_db.conn.close()
+                if again_db is not None:
+                    again_db.conn.close()
 
 
 class CoordinatorRole(unittest.IsolatedAsyncioTestCase):

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Flood early warning and low-connectivity field reporting",
   "scripts": {
-    "start": "python3 run_fastapi.py",
-    "test": "python3 run_tests.py"
+    "start": "python run_fastapi.py",
+    "test": "python run_tests.py"
   }
 }

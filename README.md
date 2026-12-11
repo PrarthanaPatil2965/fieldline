@@ -12,16 +12,29 @@ Communities near rivers often get little warning because water-level readings ar
 
 ## Quick start
 
-Prerequisites: **Python 3.10+** and Git. Node.js is not needed.
+Prerequisites: **Python 3.10+** and Git. Node.js is optional; use it only for the `npm` shortcuts.
+
+Windows PowerShell:
+
+```powershell
+git clone https://github.com/PrarthanaPatil2965/fieldline.git
+cd fieldline
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe run_fastapi.py
+```
+
+macOS/Linux:
 
 ```sh
 git clone https://github.com/PrarthanaPatil2965/fieldline.git
 cd fieldline
-python3 -m venv .venv                                  # Windows: py -3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt    # Windows: .venv\Scripts\python.exe -m pip install -r requirements.txt
-cp .env.example .env                                   # optional; defaults work without it
-python3 run_fastapi.py                                 # or: npm start
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run_fastapi.py
 ```
+
+The `.env` file is optional for a local demo. Create it from `.env.example` only if it does not already exist, then set credentials such as `SARVAM_API_KEY`. If Node.js is installed, `npm start` and `npm test` are shortcuts.
 
 Open **http://127.0.0.1:4173**. The interactive API docs are at **/docs**.
 
@@ -29,9 +42,10 @@ Open **http://127.0.0.1:4173**. The interactive API docs are at **/docs**.
 
 | Command | What it does |
 |---|---|
-| `python3 run_fastapi.py` | Start the server. It uses `.venv` automatically and loads `.env` |
-| `python3 run_tests.py` | Run all 21 backend tests |
-| `PORT=5000 python3 run_fastapi.py` | Start on another port |
+| `npm start` | Start the server (requires Node.js/npm and Python on PATH) |
+| `.venv\\Scripts\\python.exe run_fastapi.py` (Windows) / `.venv/bin/python run_fastapi.py` | Start without Node.js |
+| `npm test` | Run all 21 backend tests (requires Node.js/npm and Python on PATH) |
+| `.venv\\Scripts\\python.exe run_tests.py` (Windows) / `.venv/bin/python run_tests.py` | Run tests without Node.js |
 
 ### Environment variables (`.env.example`)
 
@@ -235,7 +249,7 @@ GET /api/flood/state
 
 ## Testing evidence
 
-`python3 run_tests.py` runs **21 tests, all passing**. The tests are in `api/tests/`:
+`npm test` or the virtual-environment command above runs **21 tests, all passing**. The tests are in `api/tests/`:
 
 | Area | Cases |
 |---|---|
